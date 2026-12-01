@@ -339,6 +339,10 @@
           return;
         }
         try {
+          try {
+            localStorage.setItem('fiance_ai_config', JSON.stringify({ provider, apiKey }));
+          } catch (lsErr) {}
+
           const res = await fetch('/api/sketch/ai-config', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -361,10 +365,33 @@
     }
   }
 
+  function getLocalAiConfig() {
+    try {
+      const raw = localStorage.getItem('fiance_ai_config');
+      return raw ? JSON.parse(raw) : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
   async function checkAiConfigStatus() {
     try {
-      const res = await fetch('/api/sketch/ai-config');
-      const data = await res.json();
+      let res = await fetch('/api/sketch/ai-config');
+      let data = await res.json();
+
+      // 서버 재배포 등으로 키가 초기화되었고 브라우저에 저장된 키가 있다면 자동 복구
+      if (data.success && !data.hasKey) {
+        const localCfg = getLocalAiConfig();
+        if (localCfg && localCfg.apiKey) {
+          const syncRes = await fetch('/api/sketch/ai-config', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(localCfg)
+          });
+          data = await syncRes.json();
+        }
+      }
+
       const statusBtn = document.getElementById('btn-toggle-ai-config');
       if (statusBtn && data.success) {
         if (data.hasKey) {
@@ -417,10 +444,16 @@
 
     try {
       const dataUrl = await toBase64DataUrl(currentSketch.imageSrc);
+      const localCfg = getLocalAiConfig();
+      const payload = { imageBase64: dataUrl };
+      if (localCfg && localCfg.apiKey) {
+        payload.apiKey = localCfg.apiKey;
+        payload.provider = localCfg.provider;
+      }
       const res = await fetch('/api/sketch/analyze', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ imageBase64: dataUrl })
+        body: JSON.stringify(payload)
       });
       const data = await res.json();
 

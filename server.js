@@ -422,12 +422,20 @@ app.post('/api/sketch/ai-config', (req, res) => {
 
 app.post('/api/sketch/analyze', async (req, res) => {
   try {
-    const { imageBase64, mimeType } = req.body;
+    const { imageBase64, mimeType, apiKey: reqApiKey, provider: reqProvider } = req.body;
     if (!imageBase64) {
       return res.status(400).json({ success: false, message: '분석할 스케치 이미지 데이터가 없습니다.' });
     }
 
-    const cfg = getAiVisionConfig();
+    let cfg = getAiVisionConfig();
+    if (!cfg.hasKey && reqApiKey && String(reqApiKey).trim()) {
+      cfg = {
+        hasKey: true,
+        provider: reqProvider === 'openai' ? 'openai' : 'gemini',
+        apiKey: String(reqApiKey).trim(),
+        source: 'request'
+      };
+    }
     if (!cfg.hasKey) {
       return res.status(400).json({
         success: false,
