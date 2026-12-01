@@ -17,6 +17,7 @@ const QUOTES_FILE = path.join(DATA_DIR, 'quotes.json');
 const SETTINGS_FILE = path.join(DATA_DIR, 'settings.json');
 const DOORS_FILE = path.join(DATA_DIR, 'doors.json');
 const DEV_REQUESTS_FILE = path.join(DATA_DIR, 'dev_requests.json');
+const LEDGER_FILE = path.join(DATA_DIR, 'ledger.json');
 
 if (!fs.existsSync(DATA_DIR)) {
   fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -25,6 +26,7 @@ if (!fs.existsSync(DATA_DIR)) {
 // 초기 파일 보장
 readJson(QUOTES_FILE, []);
 readJson(DEV_REQUESTS_FILE, []);
+readJson(LEDGER_FILE, []);
 
 // 기본 고정 단가표 및 회사 설정 초기값
 const DEFAULT_SETTINGS = {
@@ -347,6 +349,147 @@ app.delete('/api/dev-requests', (req, res) => {
   const filtered = requests.filter(r => r.status !== 'done');
   writeJson(DEV_REQUESTS_FILE, filtered);
   res.json({ success: true, count: filtered.length });
+});
+
+// ===================================================
+// 자재·제품 수불부 API (입고 / 출고 / 재고 / 수동 입력)
+// ===================================================
+function summarizeLedger(entries) {
+  const stockMap = {};
+  let totalInAmount = 0;
+  let totalOutAmount = 0;
+  let inCount = 0;
+  let outCount = 0;
+
+  entries.forEach(item => {
+    const qty = Number(item.qty) || 0;
+    const unitPrice = Number(item.unitPrice) || 0;
+    const total = qty * unitPrice;
+    const key = `${item.category || '기타'}::${item.itemName}`;
+
+    if (!stockMap[key]) {
+      stockMap[key] = {
+        category: item.category || '기타',
+        itemName: item.itemName,
+        unit: item.unit || '개',
+        inQty: 0,
+        outQty: 0,
+        stockQty: 0,
+        lastUnitPrice: unitPrice,
+        stockValue: 0
+      };
+    }
+
+    if (item.type === 'in') {
+      stockMap[key].inQty += qty;
+      stockMap[key].stockQty += qty;
+      totalInAmount += total;
+      inCount++;
+    } else {
+      stockMap[key].outQty += qty;
+      stockMap[key].stockQty -= qty;
+      totalOutAmount += total;
+      outCount++;
+    }
+    if (unitPrice > 0) stockMap[key].lastUnitPrice = unitPrice;
+    stockMap[key].stockValue = stockMap[key].stockQty * stockMap[key].lastUnitPrice;
+  });
+
+  const stocks = Object.values(stockMap);
+  const totalStockValue = stocks.reduce((acc, s) => acc + Math.max(0, s.stockValue), 0);
+
+  return {
+    stocks,
+    stats: {
+      totalInAmount,
+      totalOutAmount,
+      inCount,
+      outCount,
+      itemTypeCount: stocks.length,
+      totalStockValue
+    }
+  };
+}
+
+app.get('/api/ledger', (req, res) => {
+  const entries = readJson(LEDGER_FILE, []);
+  const { stocks, stats } = summarizeLedger(entries);
+  // 최신일자/등록순 정렬
+  const sorted = entries.slice().sort((a, b) => {
+    const dDiff = (b.date || '').localeCompare(a.date || '');
+    if (dDiff !== 0) return dDiff;
+    return (b.createdAt || '').localeCompare(a.createdAt || '');
+  });
+  res.json({ success: true, entries: sorted, stocks, stats });
+});
+
+app.post('/api/ledger', (req, res) => {
+  const { date, type, category, itemName, qty, unit, unitPrice, partner, memo } = req.body;
+  if (!itemName || !itemName.trim()) {
+    return res.status(400).json({ success: false, message: '품명/규격을 입력해주세요.' });
+  }
+  const numQty = Number(qty);
+  if (!numQty || numQty <= 0) {
+    return res.status(400).json({ success: false, message: '수량은 1 이상이어야 합니다.' });
+  }
+
+  const entries = readJson(LEDGER_FILE, []);
+  const numPrice = Math.max(0, Number(unitPrice) || 0);
+  const newEntry = {
+    id: 'LDG-' + Date.now().toString(36).toUpperCase() + '-' + Math.random().toString(36).substring(2, 5).toUpperCase(),
+    date: date || new Date().toISOString().slice(0, 10),
+    type: type === 'out' ? 'out' : 'in',
+    category: category || '원목원장',
+    itemName: itemName.trim(),
+    qty: numQty,
+    unit: unit || '개',
+    unitPrice: numPrice,
+    totalAmount: Math.round(numQty * numPrice),
+    partner: (partner || '').trim(),
+    memo: (memo || '').trim(),
+    createdAt: new Date().toISOString()
+  };
+
+  entries.push(newEntry);
+  writeJson(LEDGER_FILE, entries);
+  res.json({ success: true, entry: newEntry });
+});
+
+app.patch('/api/ledger/:id', (req, res) => {
+  const entries = readJson(LEDGER_FILE, []);
+  const idx = entries.findIndex(e => e.id === req.params.id);
+  if (idx === -1) {
+    return res.status(404).json({ success: false, message: '수불 내역을 찾을 수 없습니다.' });
+  }
+
+  const target = entries[idx];
+  const { date, type, category, itemName, qty, unit, unitPrice, partner, memo } = req.body;
+  if (date !== undefined) target.date = date;
+  if (type !== undefined) target.type = type === 'out' ? 'out' : 'in';
+  if (category !== undefined) target.category = category;
+  if (itemName !== undefined && itemName.trim()) target.itemName = itemName.trim();
+  if (qty !== undefined) target.qty = Math.max(0, Number(qty) || 0);
+  if (unit !== undefined) target.unit = unit;
+  if (unitPrice !== undefined) target.unitPrice = Math.max(0, Number(unitPrice) || 0);
+  if (partner !== undefined) target.partner = partner.trim();
+  if (memo !== undefined) target.memo = memo.trim();
+  target.totalAmount = Math.round(target.qty * target.unitPrice);
+  target.updatedAt = new Date().toISOString();
+
+  writeJson(LEDGER_FILE, entries);
+  res.json({ success: true, entry: target });
+});
+
+app.delete('/api/ledger/:id', (req, res) => {
+  const entries = readJson(LEDGER_FILE, []);
+  const filtered = entries.filter(e => e.id !== req.params.id);
+  writeJson(LEDGER_FILE, filtered);
+  res.json({ success: true, count: filtered.length });
+});
+
+app.delete('/api/ledger', (req, res) => {
+  writeJson(LEDGER_FILE, []);
+  res.json({ success: true, count: 0 });
 });
 
 app.listen(PORT, '0.0.0.0', () => {
