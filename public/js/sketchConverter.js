@@ -173,6 +173,7 @@
     setupSketchDOM();
     bindSketchEvents();
     renderSketchWorkspace();
+    checkAiConfigStatus();
   }
 
   /**
@@ -315,28 +316,164 @@
         }
       };
     }
+
+    // 9. AI 비전 자동 인식 및 API 키 설정 이벤트
+    const btnReanalyze = document.getElementById('btn-sketch-ai-analyze');
+    if (btnReanalyze) btnReanalyze.onclick = () => analyzeCurrentImageWithAI();
+
+    const btnToggleAiCfg = document.getElementById('btn-toggle-ai-config');
+    if (btnToggleAiCfg) {
+      btnToggleAiCfg.onclick = () => {
+        const panel = document.getElementById('sketch-ai-config-panel');
+        if (panel) panel.style.display = panel.style.display === 'none' ? 'block' : 'none';
+      };
+    }
+
+    const btnSaveAiCfg = document.getElementById('btn-save-ai-config');
+    if (btnSaveAiCfg) {
+      btnSaveAiCfg.onclick = async () => {
+        const provider = document.getElementById('sketch-ai-provider').value;
+        const apiKey = document.getElementById('sketch-ai-apikey').value.trim();
+        if (!apiKey) {
+          alert('API 키를 입력해주세요.');
+          return;
+        }
+        try {
+          const res = await fetch('/api/sketch/ai-config', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ provider, apiKey })
+          });
+          const data = await res.json();
+          if (data.success) {
+            document.getElementById('sketch-ai-apikey').value = '';
+            document.getElementById('sketch-ai-config-panel').style.display = 'none';
+            await checkAiConfigStatus();
+            if (window.showToast) window.showToast('✅ AI 비전 인식 키가 저장되었습니다! 도면을 분석합니다.');
+            if (currentSketch.imageSrc) {
+              await analyzeCurrentImageWithAI();
+            }
+          }
+        } catch (err) {
+          alert('설정 저장 중 오류가 발생했습니다.');
+        }
+      };
+    }
+  }
+
+  async function checkAiConfigStatus() {
+    try {
+      const res = await fetch('/api/sketch/ai-config');
+      const data = await res.json();
+      const statusBtn = document.getElementById('btn-toggle-ai-config');
+      if (statusBtn && data.success) {
+        if (data.hasKey) {
+          statusBtn.innerHTML = `🟢 AI 비전 인식 연결됨 (${data.provider === 'openai' ? 'GPT-4o' : 'Gemini'}) · 설정`;
+          statusBtn.style.borderColor = '#10B981';
+          statusBtn.style.color = '#047857';
+        } else {
+          statusBtn.innerHTML = `🔑 AI 비전 키 설정 (손글씨·치수 자동 인식 활성화)`;
+          statusBtn.style.borderColor = '#F59E0B';
+          statusBtn.style.color = '#B45309';
+        }
+      }
+    } catch (e) {
+      // ignore
+    }
   }
 
   /**
-   * 이미지 파일 로드 처리
+   * 이미지 URL 또는 DataURL을 Base64 DataURL로 변환 후 서버 AI 비전 분석 호출
+   */
+  async function toBase64DataUrl(src) {
+    if (!src) return null;
+    if (src.startsWith('data:image/')) return src;
+    const resp = await fetch(src);
+    const blob = await resp.blob();
+    return new Promise((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => resolve(r.result);
+      r.onerror = reject;
+      r.readAsDataURL(blob);
+    });
+  }
+
+  async function analyzeCurrentImageWithAI() {
+    if (!currentSketch.imageSrc) {
+      alert('먼저 분석할 스케치 사진을 업로드해주세요.');
+      return;
+    }
+
+    const badge = document.getElementById('sketch-status-badge');
+    const btnReanalyze = document.getElementById('btn-sketch-ai-analyze');
+    if (badge) {
+      badge.innerHTML = '⏳ <strong>AI 비전이 스케치 사진 속 손글씨 치수(mm)와 가구 구조를 정밀 판독 중입니다...</strong>';
+      badge.style.color = '#2563EB';
+    }
+    if (btnReanalyze) {
+      btnReanalyze.disabled = true;
+      btnReanalyze.innerText = '⏳ AI 판독 중...';
+    }
+
+    try {
+      const dataUrl = await toBase64DataUrl(currentSketch.imageSrc);
+      const res = await fetch('/api/sketch/analyze', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ imageBase64: dataUrl })
+      });
+      const data = await res.json();
+
+      if (data.success && data.analysis) {
+        currentSketch.room = data.analysis.room || currentSketch.room;
+        currentSketch.items = data.analysis.items || [];
+        renderSketchWorkspace();
+        if (badge) {
+          badge.innerHTML = `✅ <strong>AI 정밀 판독 완료 (${data.provider === 'openai' ? 'GPT-4o' : 'Gemini Vision'})</strong>: ${data.analysis.summary || (currentSketch.items.length + '개 가구/구역 인식')}`;
+          badge.style.color = '#059669';
+        }
+        if (window.showToast) {
+          window.showToast(`🤖 AI가 스케치에서 ${currentSketch.items.length}개 가구와 치수를 자동으로 읽어냈습니다!`);
+        }
+      } else {
+        if (data.needApiKey || (data.message && data.message.includes('API key'))) {
+          const panel = document.getElementById('sketch-ai-config-panel');
+          if (panel) panel.style.display = 'block';
+        }
+        if (badge) {
+          badge.innerHTML = `⚠️ ${data.message || 'AI 판독 실패 — 아래 표에서 직접 치수를 수정하거나 AI 키를 확인해주세요.'}`;
+          badge.style.color = '#DC2626';
+        }
+        if (window.showToast) window.showToast(data.message || 'AI 판독 실패');
+      }
+    } catch (err) {
+      console.error('AI analyze error:', err);
+      if (badge) {
+        badge.innerHTML = `⚠️ AI 판독 중 통신 오류가 발생했습니다. (${err.message})`;
+        badge.style.color = '#DC2626';
+      }
+    } finally {
+      if (btnReanalyze) {
+        btnReanalyze.disabled = false;
+        btnReanalyze.innerText = '🤖 AI로 도면 다시 판독';
+      }
+    }
+  }
+
+  /**
+   * 이미지 파일 로드 처리 -> 즉시 AI 비전 자동 판독 실행
    */
   function handleImageFile(file, customName) {
     const reader = new FileReader();
-    reader.onload = (e) => {
+    reader.onload = async (e) => {
       currentSketch.imageSrc = e.target.result;
       currentSketch.imageName = customName || file.name;
+      currentSketch.items = [];
       zoomLevel = 1;
       rotationDeg = 0;
-      
-      // 사용자 이미지를 올렸을 때도 기본 감지 항목들을 스마트하게 세팅
-      if (currentSketch.items.length === 0) {
-        currentSketch.items = JSON.parse(JSON.stringify(SKETCH_PRESETS.notebook.items));
-      }
-      
+
       renderSketchWorkspace();
-      if (window.showToast) {
-        window.showToast(`📸 '${currentSketch.imageName}' 스케치 이미지를 성공적으로 인식했습니다!`);
-      }
+      await analyzeCurrentImageWithAI();
     };
     reader.readAsDataURL(file);
   }
@@ -879,8 +1016,31 @@
             <button type="button" class="btn-outline btn-sm" data-sketch-preset="studio">
               🏢 원룸 일자씽크대
             </button>
+            <button type="button" class="btn-outline btn-sm" id="btn-toggle-ai-config" style="font-weight:700; border-color:#F59E0B; color:#B45309;">
+              🔑 AI 비전 키 설정
+            </button>
             <button type="button" class="btn-outline btn-sm" id="btn-sketch-reset-all" style="color:#EF4444; border-color:#FCA5A5;">
               🗑️ 초기화
+            </button>
+          </div>
+        </div>
+
+        <!-- AI 비전 API 키 설정 패널 (접이식) -->
+        <div id="sketch-ai-config-panel" style="display:none; margin-bottom:12px; padding:12px 14px; background:#FFFBEB; border:1px solid #FDE68A; border-radius:8px;">
+          <div style="font-size:12.5px; font-weight:800; color:#92400E; margin-bottom:6px;">
+            🤖 고품질 손스케치·수기 치수 AI 비전 자동 판독 설정
+          </div>
+          <p style="font-size:11.5px; color:#78350F; margin-bottom:8px; line-height:1.45;">
+            종이/수첩에 직접 그린 도면의 <strong>손글씨 숫자(mm), 가구 명칭, 구조</strong>를 AI가 실제로 읽으려면 <strong>Gemini API 키</strong>(Google AI Studio 무료 발급 가능) 또는 <strong>OpenAI API 키</strong>를 1회 등록해주세요.
+          </p>
+          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+            <select id="sketch-ai-provider" class="form-control" style="width:150px; font-size:12px;">
+              <option value="gemini">Google Gemini Vision</option>
+              <option value="openai">OpenAI GPT-4o Vision</option>
+            </select>
+            <input type="password" id="sketch-ai-apikey" class="form-control" placeholder="API 키 붙여넣기 (예: AIzaSy... 또는 sk-...)" style="flex:1; min-width:220px; font-size:12px;">
+            <button type="button" class="btn-primary btn-sm" id="btn-save-ai-config" style="font-weight:700;">
+              💾 저장 & 즉시 판독
             </button>
           </div>
         </div>
@@ -920,7 +1080,8 @@
               <svg class="icon" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
               현장 실측 스케치 원본 & 감지 구역
             </div>
-            <div style="display:flex; gap:6px; align-items:center;">
+            <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+              <button type="button" class="btn-primary btn-sm" id="btn-sketch-ai-analyze" style="padding:3px 9px; font-size:11.5px; font-weight:700;" title="현재 사진을 AI 비전으로 다시 판독합니다">🤖 AI로 도면 다시 판독</button>
               <span id="sketch-zoom-indicator" style="font-size:11px; color:var(--text-secondary); font-weight:600;">100% (0°)</span>
               <button type="button" class="btn-outline btn-sm" id="btn-sketch-zoom-in" style="padding:2px 8px;" title="확대">🔍+</button>
               <button type="button" class="btn-outline btn-sm" id="btn-sketch-zoom-out" style="padding:2px 8px;" title="축소">🔍-</button>

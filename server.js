@@ -352,6 +352,265 @@ app.delete('/api/dev-requests', (req, res) => {
 });
 
 // ===================================================
+// 현장 스케치 AI 비전 자동 판독 API (치수/품목/구조 인식)
+// ===================================================
+const SKETCH_CAT_COLORS = {
+  sink: '#FEE2E2',
+  tall: '#DCFCE7',
+  wardrobe: '#E0E7FF',
+  shoe_cabinet: '#FEF9C3',
+  island: '#F3E8FF',
+  drawers: '#FFEDD5',
+  storage: '#F1F5F9',
+  bathroom: '#E0F2FE',
+  partition: '#FEF3C7'
+};
+
+function getAiVisionConfig() {
+  const settings = readJson(SETTINGS_FILE, DEFAULT_SETTINGS);
+  if (settings.aiApiKey && settings.aiApiKey.trim()) {
+    return {
+      hasKey: true,
+      provider: settings.aiProvider || 'gemini',
+      apiKey: settings.aiApiKey.trim(),
+      source: 'settings'
+    };
+  }
+  if (process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY.trim()) {
+    return {
+      hasKey: true,
+      provider: 'gemini',
+      apiKey: process.env.GEMINI_API_KEY.trim(),
+      source: 'env'
+    };
+  }
+  if (process.env.OPENAI_API_KEY && process.env.OPENAI_API_KEY.trim()) {
+    return {
+      hasKey: true,
+      provider: 'openai',
+      apiKey: process.env.OPENAI_API_KEY.trim(),
+      source: 'env'
+    };
+  }
+  return { hasKey: false, provider: 'gemini', apiKey: '', source: 'none' };
+}
+
+app.get('/api/sketch/ai-config', (req, res) => {
+  const cfg = getAiVisionConfig();
+  res.json({
+    success: true,
+    hasKey: cfg.hasKey,
+    provider: cfg.provider,
+    source: cfg.source
+  });
+});
+
+app.post('/api/sketch/ai-config', (req, res) => {
+  const { provider, apiKey } = req.body;
+  const settings = readJson(SETTINGS_FILE, DEFAULT_SETTINGS);
+  if (provider) settings.aiProvider = provider === 'openai' ? 'openai' : 'gemini';
+  if (apiKey !== undefined) settings.aiApiKey = String(apiKey).trim();
+  writeJson(SETTINGS_FILE, settings);
+  const cfg = getAiVisionConfig();
+  res.json({
+    success: true,
+    hasKey: cfg.hasKey,
+    provider: cfg.provider,
+    source: cfg.source
+  });
+});
+
+app.post('/api/sketch/analyze', async (req, res) => {
+  try {
+    const { imageBase64, mimeType } = req.body;
+    if (!imageBase64) {
+      return res.status(400).json({ success: false, message: '분석할 스케치 이미지 데이터가 없습니다.' });
+    }
+
+    const cfg = getAiVisionConfig();
+    if (!cfg.hasKey) {
+      return res.status(400).json({
+        success: false,
+        needApiKey: true,
+        message: 'AI 비전 API 키가 설정되지 않았습니다. 상단의 [🔑 AI 인식 설정]에서 Gemini 또는 OpenAI API 키를 1회 등록해주세요.'
+      });
+    }
+
+    let cleanBase64 = imageBase64;
+    let detectedMime = mimeType || 'image/jpeg';
+    const dataUrlMatch = String(imageBase64).match(/^data:(image\/[a-zA-Z0-9+.-]+);base64,(.+)$/);
+    if (dataUrlMatch) {
+      detectedMime = dataUrlMatch[1];
+      cleanBase64 = dataUrlMatch[2];
+    }
+
+    const promptText = `당신은 대한민국 맞춤 가구·인테리어(피앙세가구) 30년 경력의 현장 실측 및 CAD 도면 설계 전문가입니다.
+첨부된 현장 손스케치/메모 사진 속의 손글씨 치수(mm/m/자), 기호, 가구 명칭, 공간 구획을 하나도 빠짐없이 정밀 판독하여 아래 JSON 형식으로만 반환하세요.
+
+[판독 규칙]
+1. 단위 변환:
+   - 모든 치수는 mm 단위 정수로 변환하세요. (예: 3m -> 3000, 1.8m -> 1800, 10자 -> 3000, 1965 -> 1965)
+   - 천장고 표기("H2460", "H 2400", "천장 2350" 등)는 room.ceilingHeight에 반영하고, 키큰장/붙박이장/자바라 높이(h)에도 적용하세요.
+   - 깊이가 명시되지 않은 경우 한국 표준 규격을 적용하세요: 싱크대(600), 냉장고장/키큰장(600), 붙박이장(650), 신발장(350), 아일랜드(800). 명시되어 있으면(예: 700, 975) 반드시 그 수치를 그대로 사용하세요.
+   - 싱크대 하부장 높이가 미기재 시 기본 860mm를 사용하세요.
+2. 품목 분류 (category는 반드시 아래 9개 중 하나만 사용):
+   - "sink": 주방 씽크대, 하부장, 싱크볼, 개수대, 조리대, 가스대/인덕션대 (일자/ㄱ자/ㄷ자)
+   - "tall": 냉장고장, 김치냉장고장, 키큰장, 팬트리장, 가전수납장, 오븐장
+   - "wardrobe": 붙박이장, 드레스룸, 슬라이딩장, 이불장
+   - "shoe_cabinet": 신발장, 현관장
+   - "island": 아일랜드 식탁, 보조식탁, 반도형 카운터
+   - "drawers": 서랍장, 3단/4단/5단 서랍, 화장대
+   - "storage": 일반 수납장, 다용도실 장, 세탁기장, 보조장
+   - "bathroom": 화장실, 욕실, 샤워실, 바닥 타일 구역
+   - "partition": 자바라, 홀딩도어, 가벽, 중문, 파티션
+3. 이미지 위치 좌표 (box):
+   - 해당 가구/구역이 사진 내에서 차지하는 영역을 퍼센트(0~100) 좌표 { "x": 좌측%, "y": 상단%, "w": 너비%, "h": 높이% }로 정확히 추정하세요.
+
+[반환 JSON 스키마]
+{
+  "summary": "판독 요약 1~2문장 (한국어)",
+  "room": {
+    "name": "공간명 (예: 실측 현장 전체 구역)",
+    "width": 5000,
+    "depth": 4600,
+    "ceilingHeight": 2460,
+    "layoutType": "I 또는 L 또는 U"
+  },
+  "items": [
+    {
+      "name": "품목명 (예: 냉장고장 / 키큰수납장)",
+      "category": "tall",
+      "w": 1965,
+      "d": 975,
+      "h": 2460,
+      "layout": "I",
+      "box": { "x": 18, "y": 58, "w": 34, "h": 18 },
+      "notes": "사진에서 읽은 세부 메모 (예: 일반 냉장고 800mm 수납 등 2칸 분할)"
+    }
+  ]
+}`;
+
+    let parsed = null;
+
+    if (cfg.provider === 'openai') {
+      const oaiRes = await fetch('https://api.openai.com/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${cfg.apiKey}`
+        },
+        body: JSON.stringify({
+          model: 'gpt-4o',
+          response_format: { type: 'json_object' },
+          messages: [
+            {
+              role: 'user',
+              content: [
+                { type: 'text', text: promptText },
+                { type: 'image_url', image_url: { url: `data:${detectedMime};base64,${cleanBase64}` } }
+              ]
+            }
+          ],
+          max_tokens: 2048,
+          temperature: 0.1
+        })
+      });
+      const oaiJson = await oaiRes.json();
+      if (!oaiRes.ok) {
+        throw new Error(oaiJson.error?.message || 'OpenAI API 호출 오류');
+      }
+      const rawText = oaiJson.choices?.[0]?.message?.content || '{}';
+      parsed = JSON.parse(rawText);
+    } else {
+      // Gemini Vision (gemini-2.5-flash 우선, 실패 시 gemini-2.0-flash 폴백)
+      const models = ['gemini-2.5-flash', 'gemini-2.0-flash'];
+      let lastErr = null;
+      for (const modelName of models) {
+        try {
+          const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${encodeURIComponent(cfg.apiKey)}`;
+          const gemRes = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              contents: [{
+                parts: [
+                  { text: promptText },
+                  { inline_data: { mime_type: detectedMime, data: cleanBase64 } }
+                ]
+              }],
+              generationConfig: {
+                temperature: 0.1,
+                responseMimeType: 'application/json'
+              }
+            })
+          });
+          const gemJson = await gemRes.json();
+          if (!gemRes.ok) {
+            throw new Error(gemJson.error?.message || `Gemini API 오류 (${gemRes.status})`);
+          }
+          let rawText = gemJson.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
+          rawText = rawText.replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
+          parsed = JSON.parse(rawText);
+          break;
+        } catch (err) {
+          lastErr = err;
+        }
+      }
+      if (!parsed) throw lastErr || new Error('Gemini Vision 분석 실패');
+    }
+
+    const room = parsed.room || {};
+    const ceilH = parseInt(room.ceilingHeight, 10) || 2350;
+    const rawItems = Array.isArray(parsed.items) ? parsed.items : [];
+
+    const normalizedItems = rawItems.map((it, idx) => {
+      const cat = SKETCH_CAT_COLORS[it.category] ? it.category : 'storage';
+      const box = it.box || {};
+      return {
+        id: 'sk_ai_' + Date.now() + '_' + idx,
+        name: it.name || '인식된 가구',
+        category: cat,
+        type: cat === 'sink' ? 'sink_base' : (cat === 'tall' ? 'tall_pantry' : cat),
+        w: Math.max(100, parseInt(it.w, 10) || 900),
+        d: Math.max(50, parseInt(it.d, 10) || (cat === 'shoe_cabinet' ? 350 : 600)),
+        h: Math.max(100, parseInt(it.h, 10) || (cat === 'sink' ? 860 : ceilH)),
+        layout: it.layout || 'I',
+        color: SKETCH_CAT_COLORS[cat] || '#F1F5F9',
+        box: {
+          x: Math.min(90, Math.max(2, Number(box.x) || (15 + idx * 18))),
+          y: Math.min(90, Math.max(2, Number(box.y) || (20 + (idx % 2) * 30))),
+          w: Math.min(80, Math.max(10, Number(box.w) || 24)),
+          h: Math.min(80, Math.max(8, Number(box.h) || 18))
+        },
+        notes: it.notes || ''
+      };
+    });
+
+    res.json({
+      success: true,
+      provider: cfg.provider,
+      analysis: {
+        summary: parsed.summary || `${normalizedItems.length}개 가구/구역 판독 완료`,
+        room: {
+          name: room.name || '실측 현장 공간',
+          width: Math.max(1000, parseInt(room.width, 10) || 4500),
+          depth: Math.max(1000, parseInt(room.depth, 10) || 3500),
+          ceilingHeight: ceilH,
+          layoutType: room.layoutType || 'I'
+        },
+        items: normalizedItems
+      }
+    });
+  } catch (err) {
+    console.error('Sketch AI analyze error:', err);
+    res.status(500).json({
+      success: false,
+      message: '스케치 AI 판독 중 오류가 발생했습니다: ' + err.message
+    });
+  }
+});
+
+// ===================================================
 // 자재·제품 수불부 API (입고 / 출고 / 재고 / 수동 입력)
 // ===================================================
 function summarizeLedger(entries) {
