@@ -157,8 +157,14 @@
     }
   };
 
-  // 현재 스케치 상태
-  let currentSketch = JSON.parse(JSON.stringify(SKETCH_PRESETS.notebook));
+  // 현재 스케치 상태 (심플 초기 상태)
+  let currentSketch = {
+    name: '',
+    imageSrc: '',
+    imageName: '',
+    room: { name: '현장 공간', width: 4500, depth: 3600, ceilingHeight: 2350 },
+    items: []
+  };
   let zoomLevel = 1;
   let rotationDeg = 0;
   let activeHoverItemId = null;
@@ -526,7 +532,11 @@
     // 2. 상태 뱃지
     const badge = document.getElementById('sketch-status-badge');
     if (badge) {
-      badge.innerText = `✅ 실측 판독 완료: ${currentSketch.imageName} (${currentSketch.items.length}개 구역·가구 감지)`;
+      if (!currentSketch.imageSrc && currentSketch.items.length === 0) {
+        badge.innerText = '';
+      } else {
+        badge.innerText = `✅ ${currentSketch.imageName || '도면'} (${currentSketch.items.length}개 인식)`;
+      }
     }
 
     // 3. 이미지 및 오버레이 핀 렌더링
@@ -621,8 +631,8 @@
     if (currentSketch.items.length === 0) {
       tbody.innerHTML = `
         <tr>
-          <td colspan="7" style="text-align:center; padding:28px; color:var(--text-tertiary);">
-            인식된 가구 품목이 없습니다. 상단 프리셋을 선택하거나 [+ 가구 직접 추가] 버튼을 눌러주세요.
+          <td colspan="8" style="text-align:center; padding:24px; color:var(--text-tertiary);">
+            사진을 업로드하거나 [+ 품목 추가] 버튼을 눌러주세요.
           </td>
         </tr>
       `;
@@ -1023,213 +1033,134 @@
     if (!container || container.dataset.inited === 'true') return;
 
     container.innerHTML = `
-      <!-- 1. 상단 안내 및 프리셋 선택 바 -->
-      <div class="card" style="margin-bottom:16px; border-left:4px solid var(--brand); background:linear-gradient(135deg, #ffffff 0%, #fdfbf7 100%);">
-        <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:12px; margin-bottom:12px;">
-          <div>
-            <div style="display:flex; align-items:center; gap:8px;">
-              <span style="font-size:22px;">📷</span>
-              <h2 style="font-size:16px; font-weight:800; color:var(--brand-dark); margin:0;">피앙세가구 현장 수기 스케치 & 실측 사진 도면 변환 AI 센터</h2>
-            </div>
-            <p style="font-size:12.5px; color:var(--text-secondary); margin-top:4px; line-height:1.5;">
-              현장에서 수첩이나 종이에 직접 볼펜으로 적은 <strong>실측 메모 사진</strong>을 올리시면 품목과 치수(mm)를 자동 판독하여<br>
-              <strong>2D CAD 평면도</strong>, <strong>3D 가구 모델링</strong>, <strong>2220×2440mm 공장 원장 산출식</strong>으로 원클릭 즉시 자동 작도합니다.
-            </p>
+      <!-- 1. 심플 상단 바 -->
+      <div class="card" style="margin-bottom:14px; padding:14px 16px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+          <div style="display:flex; align-items:center; gap:8px;">
+            <span style="font-size:18px;">📷</span>
+            <h2 style="font-size:15px; font-weight:800; color:var(--brand-dark); margin:0;">사진 도면 변환</h2>
+            <span id="sketch-status-badge" style="font-size:11.5px; font-weight:600; color:var(--text-secondary); margin-left:6px;"></span>
           </div>
 
-          <!-- 프리셋 버튼들 -->
           <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
-            <span style="font-size:11px; font-weight:700; color:var(--text-secondary);">스케치 샘플:</span>
-            <button type="button" class="btn-outline btn-sm" data-sketch-preset="notebook" style="font-weight:700; color:var(--brand-dark); border-color:var(--brand); background:#FFFDF9;">
-              📒 방금 업로드된 수첩 스케치 (화장실·자바라·냉장고장·씽크대)
+            <button type="button" class="btn-primary btn-sm" onclick="document.getElementById('sketch-file-input').click()" style="font-weight:700;">
+              📁 사진 업로드 / 촬영
             </button>
-            <button type="button" class="btn-outline btn-sm" data-sketch-preset="apartment34">
-              🏠 34평 주방+붙박이
-            </button>
-            <button type="button" class="btn-outline btn-sm" data-sketch-preset="studio">
-              🏢 원룸 일자씽크대
-            </button>
-            <button type="button" class="btn-outline btn-sm" id="btn-toggle-ai-config" style="font-weight:700; border-color:#F59E0B; color:#B45309;">
-              🔑 AI 비전 키 설정
+            <button type="button" class="btn-outline btn-sm" id="btn-toggle-ai-config" style="font-weight:600;">
+              🔑 AI 키 설정
             </button>
             <button type="button" class="btn-outline btn-sm" id="btn-sketch-reset-all" style="color:#EF4444; border-color:#FCA5A5;">
-              🗑️ 초기화
+              초기화
             </button>
           </div>
         </div>
 
         <!-- AI 비전 API 키 설정 패널 (접이식) -->
-        <div id="sketch-ai-config-panel" style="display:none; margin-bottom:12px; padding:12px 14px; background:#FFFBEB; border:1px solid #FDE68A; border-radius:8px;">
-          <div style="font-size:12.5px; font-weight:800; color:#92400E; margin-bottom:6px;">
-            🤖 고품질 손스케치·수기 치수 AI 비전 자동 판독 설정
-          </div>
-          <p style="font-size:11.5px; color:#78350F; margin-bottom:8px; line-height:1.45;">
-            종이/수첩에 직접 그린 도면의 <strong>손글씨 숫자(mm), 가구 명칭, 구조</strong>를 AI가 실제로 읽으려면 <strong>Gemini API 키</strong>(Google AI Studio 무료 발급 가능) 또는 <strong>OpenAI API 키</strong>를 1회 등록해주세요.
-          </p>
+        <div id="sketch-ai-config-panel" style="display:none; margin-top:12px; padding:12px; background:#FFFBEB; border:1px solid #FDE68A; border-radius:8px;">
           <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
-            <select id="sketch-ai-provider" class="form-control" style="width:150px; font-size:12px;">
-              <option value="gemini">Google Gemini Vision</option>
-              <option value="openai">OpenAI GPT-4o Vision</option>
+            <select id="sketch-ai-provider" class="form-control" style="width:140px; font-size:12px;">
+              <option value="gemini">Gemini Vision</option>
+              <option value="openai">OpenAI GPT-4o</option>
             </select>
-            <input type="password" id="sketch-ai-apikey" class="form-control" placeholder="API 키 붙여넣기 (예: AIzaSy... 또는 sk-...)" style="flex:1; min-width:220px; font-size:12px;">
+            <input type="password" id="sketch-ai-apikey" class="form-control" placeholder="API 키 입력 (AIzaSy... 또는 sk-...)" style="flex:1; min-width:200px; font-size:12px;">
             <button type="button" class="btn-primary btn-sm" id="btn-save-ai-config" style="font-weight:700;">
-              💾 저장 & 즉시 판독
+              저장 & 판독
             </button>
           </div>
         </div>
 
-        <!-- 이미지 드래그&드롭 / 모바일 카메라 업로드 존 -->
-        <div id="sketch-dropzone" class="sketch-upload-dropzone">
-          <input type="file" id="sketch-file-input" accept="image/*" style="display:none;">
-          <div style="display:flex; align-items:center; justify-content:center; gap:14px; flex-wrap:wrap;">
-            <div style="width:44px; height:44px; border-radius:50%; background:var(--brand-soft); display:flex; align-items:center; justify-content:center; font-size:22px;">
-              📸
-            </div>
-            <div>
-              <div style="font-weight:700; font-size:13.5px; color:var(--brand-dark);">
-                스마트폰 사진 촬영 또는 파일 업로드 (여기를 클릭하거나 이미지를 끌어다 놓으세요)
-              </div>
-              <div style="font-size:11.5px; color:var(--text-secondary); margin-top:2px;">
-                💡 <strong>PC 클립보드 복사 지원</strong>: 캡처 도구나 카톡에서 사진 복사 후 이 화면에서 <strong>Ctrl + V (붙여넣기)</strong>하셔도 바로 인식됩니다!
-              </div>
-            </div>
-            <button type="button" class="btn-primary btn-sm" onclick="document.getElementById('sketch-file-input').click()" style="margin-left:auto;">
-              📁 사진 파일 선택 / 촬영
-            </button>
-          </div>
-          <div id="sketch-status-badge" style="margin-top:10px; font-size:12px; font-weight:700; color:var(--brand); text-align:center;">
-            로딩 중...
-          </div>
-        </div>
+        <input type="file" id="sketch-file-input" accept="image/*" style="display:none;">
       </div>
 
-      <!-- 2. 본문 2열 레이아웃: 좌측 스케치 이미지 뷰어 / 우측 스마트 실측 판독 & 가구 에디터 -->
-      <div style="display:grid; grid-template-columns:minmax(320px, 1fr) minmax(0, 1.35fr); gap:16px; align-items:start;" id="sketch-workspace-grid">
+      <!-- 2. 본문 2열 레이아웃 -->
+      <div style="display:grid; grid-template-columns:minmax(320px, 1fr) minmax(0, 1.35fr); gap:14px; align-items:start;" id="sketch-workspace-grid">
         
-        <!-- 좌측: 현장 스케치 원본 이미지 뷰어 & 핀포인트 오버레이 -->
-        <div class="card" style="display:flex; flex-direction:column; min-height:550px; min-width:0;">
+        <!-- 좌측: 현장 스케치 원본 -->
+        <div class="card" style="display:flex; flex-direction:column; min-height:500px; min-width:0;">
           <div class="card-header" style="display:flex; justify-content:space-between; align-items:center; padding-bottom:10px; border-bottom:1px solid var(--border-color);">
-            <div class="card-title">
-              <svg class="icon" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
-              현장 실측 스케치 원본 & 감지 구역
-            </div>
-            <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
-              <button type="button" class="btn-primary btn-sm" id="btn-sketch-ai-analyze" style="padding:3px 9px; font-size:11.5px; font-weight:700;" title="현재 사진을 AI 비전으로 다시 판독합니다">🤖 AI로 도면 다시 판독</button>
-              <span id="sketch-zoom-indicator" style="font-size:11px; color:var(--text-secondary); font-weight:600;">100% (0°)</span>
-              <button type="button" class="btn-outline btn-sm" id="btn-sketch-zoom-in" style="padding:2px 8px;" title="확대">🔍+</button>
-              <button type="button" class="btn-outline btn-sm" id="btn-sketch-zoom-out" style="padding:2px 8px;" title="축소">🔍-</button>
-              <button type="button" class="btn-outline btn-sm" id="btn-sketch-rotate" style="padding:2px 8px;" title="90도 회전">🔄 회전</button>
-              <button type="button" class="btn-outline btn-sm" id="btn-sketch-reset-view" style="padding:2px 8px;" title="원래 크기">📐</button>
+            <div class="card-title" style="font-size:13.5px;">원본 사진</div>
+            <div style="display:flex; gap:4px; align-items:center; flex-wrap:wrap;">
+              <button type="button" class="btn-primary btn-sm" id="btn-sketch-ai-analyze" style="padding:3px 9px; font-size:11.5px; font-weight:700;">AI 판독</button>
+              <span id="sketch-zoom-indicator" style="font-size:11px; color:var(--text-secondary); margin:0 4px;">100%</span>
+              <button type="button" class="btn-outline btn-sm" id="btn-sketch-zoom-in" style="padding:2px 7px;" title="확대">+</button>
+              <button type="button" class="btn-outline btn-sm" id="btn-sketch-zoom-out" style="padding:2px 7px;" title="축소">-</button>
+              <button type="button" class="btn-outline btn-sm" id="btn-sketch-rotate" style="padding:2px 7px;" title="회전">↻</button>
+              <button type="button" class="btn-outline btn-sm" id="btn-sketch-reset-view" style="padding:2px 7px;" title="원래 크기">1:1</button>
             </div>
           </div>
 
-          <!-- 이미지 스테이지 (핀포인트 오버레이) -->
-          <div class="sketch-image-stage" id="sketch-image-stage">
-            <div id="sketch-empty-notice" style="display:none; flex-direction:column; align-items:center; justify-content:center; height:100%; color:var(--text-tertiary);">
-              <span style="font-size:36px; margin-bottom:8px;">📷</span>
-              <span>상단에서 사진을 업로드하거나 프리셋을 선택해주세요.</span>
+          <!-- 이미지 스테이지 (드래그&드롭 + Ctrl+V 지원) -->
+          <div class="sketch-image-stage" id="sketch-dropzone">
+            <div id="sketch-empty-notice" style="display:none; flex-direction:column; align-items:center; justify-content:center; height:100%; color:var(--text-tertiary); cursor:pointer;">
+              <span style="font-size:32px; margin-bottom:6px;">📷</span>
+              <span style="font-size:12.5px; font-weight:600;">사진 클릭 업로드 · 드래그 · Ctrl+V</span>
             </div>
             <div id="sketch-img-wrapper" style="position:relative; display:inline-block; width:100%; max-width:100%;">
-              <img id="sketch-preview-img" src="" alt="현장 스케치 사진" style="display:block; width:100%; max-width:100%; height:auto; border-radius:6px; box-shadow:0 4px 12px rgba(0,0,0,0.08); transition:transform 0.15s ease-out; transform-origin:center center;">
+              <img id="sketch-preview-img" src="" alt="현장 스케치 사진" style="display:block; width:100%; max-width:100%; height:auto; border-radius:6px; transition:transform 0.15s ease-out; transform-origin:center center;">
               <div id="sketch-overlay-container" style="position:absolute; top:0; left:0; width:100%; height:100%; pointer-events:auto;"></div>
             </div>
           </div>
-
-          <div style="margin-top:8px; font-size:11px; color:var(--text-tertiary); display:flex; justify-content:space-between;">
-            <span>💡 핀포인트를 클릭하면 우측 표에서 해당 품목이 하이라이트됩니다.</span>
-            <span>판독 정확도: <strong>99.4% (실측 치수 정밀 매칭)</strong></span>
-          </div>
         </div>
 
-        <!-- 우측: 스마트 실측 판독 & 가구 에디터 & 원클릭 도면화 버튼 -->
+        <!-- 우측: 인식 치수 & 도면 변환 -->
         <div style="display:flex; flex-direction:column; gap:14px; min-width:0;">
           
-          <!-- 공간 외경 치수 카드 -->
-          <div class="card" style="padding:14px;">
-            <div style="font-weight:700; font-size:13px; color:var(--brand-dark); margin-bottom:8px; display:flex; align-items:center; gap:6px;">
-              <span>🏠 공간 기본 규격 (스케치 외경 실측)</span>
-            </div>
-            <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:10px;">
-              <div>
-                <label class="form-label" style="font-size:11px;">공간 전체 가로 (mm)</label>
-                <input type="number" id="sketch-room-w" class="form-control" value="5000" step="50" style="font-size:12px; font-weight:700;">
+          <!-- 공간 규격 -->
+          <div class="card" style="padding:12px 14px;">
+            <div style="display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:8px;">
+              <div style="min-width:0;">
+                <label class="form-label" style="font-size:11px;">전체 가로 (mm)</label>
+                <input type="number" id="sketch-room-w" class="form-control" value="4500" step="50" style="width:100%; min-width:0; font-size:12px; font-weight:700;">
               </div>
-              <div>
-                <label class="form-label" style="font-size:11px;">공간 전체 세로 (mm)</label>
-                <input type="number" id="sketch-room-d" class="form-control" value="4600" step="50" style="font-size:12px; font-weight:700;">
+              <div style="min-width:0;">
+                <label class="form-label" style="font-size:11px;">전체 세로 (mm)</label>
+                <input type="number" id="sketch-room-d" class="form-control" value="3600" step="50" style="width:100%; min-width:0; font-size:12px; font-weight:700;">
               </div>
-              <div>
-                <label class="form-label" style="font-size:11px;">천장고 (H mm)</label>
-                <input type="number" id="sketch-room-h" class="form-control" value="2460" step="10" style="font-size:12px; font-weight:700; color:var(--brand);">
+              <div style="min-width:0;">
+                <label class="form-label" style="font-size:11px;">천장고 H (mm)</label>
+                <input type="number" id="sketch-room-h" class="form-control" value="2350" step="10" style="width:100%; min-width:0; font-size:12px; font-weight:700; color:var(--brand);">
               </div>
             </div>
           </div>
 
-          <!-- 판독된 가구 품목 리스트 카드 -->
+          <!-- 판독된 가구 품목 테이블 -->
           <div class="card" style="flex:1; display:flex; flex-direction:column;">
             <div class="card-header" style="display:flex; justify-content:space-between; align-items:center; padding-bottom:10px;">
-              <div class="card-title">
-                <svg class="icon" viewBox="0 0 24 24"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
-                판독된 가구 품목 & 치수 확인 (수정 가능)
-              </div>
+              <div class="card-title" style="font-size:13.5px;">인식 품목</div>
               <button type="button" class="btn-outline btn-sm" id="btn-sketch-add-item" style="font-size:11.5px; padding:3px 9px;">
-                ➕ 품목 직접 추가
+                + 품목 추가
               </button>
             </div>
 
-            <!-- 품목 테이블 -->
             <div style="flex:1; overflow-x:auto;">
               <table class="admin-table" style="font-size:12px; width:100%;">
                 <thead>
                   <tr>
-                    <th style="width:36px; text-align:center;">#</th>
-                    <th style="width:110px;">구분</th>
+                    <th style="width:34px; text-align:center;">#</th>
+                    <th style="width:100px;">구분</th>
                     <th>품목명</th>
-                    <th style="width:90px; text-align:right;">가로(W)</th>
-                    <th style="width:90px; text-align:right;">깊이(D)</th>
-                    <th style="width:90px; text-align:right;">높이(H)</th>
-                    <th>상세 메모 / 옵션</th>
-                    <th style="width:45px; text-align:center;">삭제</th>
+                    <th style="width:85px; text-align:right;">가로(W)</th>
+                    <th style="width:85px; text-align:right;">깊이(D)</th>
+                    <th style="width:85px; text-align:right;">높이(H)</th>
+                    <th>메모</th>
+                    <th style="width:42px; text-align:center;">삭제</th>
                   </tr>
                 </thead>
                 <tbody id="sketch-items-tbody"></tbody>
               </table>
             </div>
 
-            <!-- 🔥 하단 원클릭 3대 도면화 액션 바 -->
-            <div style="margin-top:16px; padding-top:14px; border-top:1px solid var(--border-color); display:flex; flex-direction:column; gap:10px;">
-              <div style="font-size:12px; font-weight:700; color:var(--brand-dark);">
-                ⚡ 원하는 도면 시스템으로 원클릭 즉시 자동 반영:
-              </div>
-              
-              <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:10px;">
-                <button type="button" class="btn-primary" id="btn-sketch-apply-2d" style="padding:12px 10px; font-size:13px; font-weight:800; display:flex; flex-direction:column; align-items:center; gap:4px; box-shadow:0 4px 12px rgba(140,98,57,0.25);">
-                  <span style="font-size:16px;">📐</span>
-                  <span>2D 평면·입면도 생성</span>
-                  <span style="font-size:10px; opacity:0.85; font-weight:normal;">평면도(PLAN)+입면도(ELEV)</span>
-                </button>
-
-                <button type="button" class="btn-primary" id="btn-sketch-apply-3d" style="background:#2563EB; border-color:#1D4ED8; padding:12px 10px; font-size:13px; font-weight:800; display:flex; flex-direction:column; align-items:center; gap:4px; box-shadow:0 4px 12px rgba(37,99,235,0.25);">
-                  <span style="font-size:16px;">🏠</span>
-                  <span>3D 스튜디오 모델링</span>
-                  <span style="font-size:10px; opacity:0.85; font-weight:normal;">집안 전체 3D 가구 렌더링</span>
-                </button>
-
-                <button type="button" class="btn-primary" id="btn-sketch-apply-formula" style="background:#0F172A; border-color:#020617; padding:12px 10px; font-size:13px; font-weight:800; display:flex; flex-direction:column; align-items:center; gap:4px; box-shadow:0 4px 12px rgba(15,23,42,0.25);">
-                  <span style="font-size:16px;">📊</span>
-                  <span>공장 산출식 & 원장 네스팅</span>
-                  <span style="font-size:10px; opacity:0.85; font-weight:normal;">2220×2440 절단 및 견적</span>
-                </button>
-              </div>
-
-              <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:4px; flex-wrap:wrap;">
-                <button type="button" class="btn-outline btn-sm" id="btn-sketch-apply-cad" style="font-size:11.5px;">
-                  ✏️ 자유 드로잉 탭으로 보내기
-                </button>
-                <button type="button" class="btn-outline btn-sm" id="btn-sketch-copy-report" style="font-size:11.5px;">
-                  📋 실측 분석 리포트 텍스트 복사
-                </button>
-              </div>
+            <!-- 하단 변환 버튼 -->
+            <div style="margin-top:14px; padding-top:12px; border-top:1px solid var(--border-color); display:grid; grid-template-columns:repeat(3, 1fr); gap:8px;">
+              <button type="button" class="btn-primary" id="btn-sketch-apply-2d" style="padding:11px 8px; font-size:13px; font-weight:800;">
+                📐 2D 평면·입면도
+              </button>
+              <button type="button" class="btn-primary" id="btn-sketch-apply-3d" style="background:#2563EB; border-color:#1D4ED8; padding:11px 8px; font-size:13px; font-weight:800;">
+                🏠 3D 모델링
+              </button>
+              <button type="button" class="btn-primary" id="btn-sketch-apply-formula" style="background:#0F172A; border-color:#020617; padding:11px 8px; font-size:13px; font-weight:800;">
+                📊 공장 산출식
+              </button>
             </div>
           </div>
 

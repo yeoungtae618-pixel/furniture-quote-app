@@ -48,22 +48,17 @@
     container.innerHTML = `
       <!-- 상단 배너 & KPI 요약 카드 -->
       <div class="card" style="margin-bottom:16px; border-left:4px solid var(--brand); background:linear-gradient(135deg, #ffffff 0%, #fdfbf7 100%);">
-        <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:12px; margin-bottom:14px;">
-          <div>
-            <div style="display:flex; align-items:center; gap:8px;">
-              <span style="font-size:20px;">📦</span>
-              <h2 style="font-size:16px; font-weight:800; color:var(--brand-dark); margin:0;">피앙세가구 자재·제품 수불부 (입고·출고·재고 수동 관리)</h2>
-            </div>
-            <p style="font-size:12px; color:var(--text-secondary); margin-top:4px;">
-              원목원장, 완제품 문짝, 하드웨어, 싱크볼·수전, 현장 출고 자재를 수동으로 직접 등록하고 품목별 현재고와 입출고 내역을 관리합니다.
-            </p>
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
+          <div style="display:flex; align-items:center; gap:8px;">
+            <span style="font-size:18px;">📦</span>
+            <h2 style="font-size:15px; font-weight:800; color:var(--brand-dark); margin:0;">자재·제품 수불부</h2>
           </div>
-          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
             <button type="button" class="btn-outline btn-sm" id="btn-ledger-export-csv" style="font-weight:700;">
-              📥 엑셀(CSV) 내보내기
+              📥 엑셀 저장
             </button>
             <button type="button" class="btn-outline btn-sm" id="btn-ledger-clear-all" style="color:#EF4444; border-color:#FCA5A5;">
-              🗑️ 수불부 전체 초기화
+              초기화
             </button>
           </div>
         </div>
