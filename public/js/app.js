@@ -797,8 +797,31 @@ document.addEventListener('DOMContentLoaded', async () => {
   window.syncFormInputsFromSpec = syncFormInputsFromSpec;
   window.calculateQuote = calculateQuote;
 
+  const mobileMoreBackdrop = document.getElementById('mobile-more-backdrop');
+  const btnMobileMore = document.getElementById('btn-mobile-more-menu');
+  const btnCloseMobileMore = document.getElementById('btn-close-mobile-more');
+
+  if (btnMobileMore && mobileMoreBackdrop) {
+    btnMobileMore.addEventListener('click', () => {
+      mobileMoreBackdrop.classList.add('open');
+    });
+  }
+  if (btnCloseMobileMore && mobileMoreBackdrop) {
+    btnCloseMobileMore.addEventListener('click', () => {
+      mobileMoreBackdrop.classList.remove('open');
+    });
+  }
+  if (mobileMoreBackdrop) {
+    mobileMoreBackdrop.addEventListener('click', (e) => {
+      if (e.target === mobileMoreBackdrop) mobileMoreBackdrop.classList.remove('open');
+    });
+  }
+
   document.querySelectorAll('[data-nav]').forEach(btn => {
-    btn.addEventListener('click', () => switchView(btn.dataset.nav));
+    btn.addEventListener('click', () => {
+      if (mobileMoreBackdrop) mobileMoreBackdrop.classList.remove('open');
+      switchView(btn.dataset.nav);
+    });
   });
 
   // 5. 실측 치수 컨트롤 바인딩
