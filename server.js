@@ -522,8 +522,26 @@ app.post('/api/sketch/analyze', async (req, res) => {
       const rawText = oaiJson.choices?.[0]?.message?.content || '{}';
       parsed = JSON.parse(rawText);
     } else {
-      // Gemini Vision (gemini-2.5-flash 우선, 실패 시 gemini-2.0-flash 폴백)
-      const models = ['gemini-2.5-flash', 'gemini-2.0-flash'];
+      // Gemini Vision (최신 gemini-3.8-flash 우선, 실패 시 사용 가능한 flash 모델 자동 조회)
+      let models = ['gemini-3.8-flash', 'gemini-3.5-flash', 'gemini-2.5-flash'];
+      try {
+        const listRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(cfg.apiKey)}`);
+        if (listRes.ok) {
+          const listData = await listRes.json();
+          const available = (listData.models || [])
+            .filter(m => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
+            .map(m => m.name.replace(/^models\//, ''))
+            .filter(name => /flash/i.test(name) && !/lite|8b|audio|tts|live/i.test(name));
+          if (available.length > 0) {
+            // 최신 버전 우선 정렬 (내림차순)
+            available.sort((a, b) => b.localeCompare(a));
+            models = Array.from(new Set([...available, ...models]));
+          }
+        }
+      } catch (e) {
+        // ignore list errors and use fallback array
+      }
+
       let lastErr = null;
       for (const modelName of models) {
         try {
