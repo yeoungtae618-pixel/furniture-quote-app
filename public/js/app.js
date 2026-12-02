@@ -689,6 +689,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     updateQuoteUI();
     renderOrderItemsBar();
+    if (window.sketchPull) window.sketchPull();
   }
 
   function updateQuoteUI() {
@@ -787,6 +788,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (viewName === 'company') populateCompanyForm();
     if (viewName === 'doors') renderDoorAdminTable();
     if (viewName === 'dev') loadDevRequests();
+    if (window.placeViewer) window.placeViewer(viewName);
   }
 
   // 수주·스케치 화면과 공유하는 기능
@@ -799,6 +801,14 @@ document.addEventListener('DOMContentLoaded', async () => {
       syncFormInputsFromSpec();
       syncVisualEngines();
       calculateQuote();
+    },
+    resizeViewer() {
+      if (engine) engine.resize();
+      if (plan2dEngine) plan2dEngine.render();
+    },
+    redrawHouse() {
+      const mode = document.querySelector('[data-viewmode].active');
+      if (engine && mode && mode.dataset.viewmode === 'full_house') engine.setFullHouseMode(state.items, true);
     },
     restoreItems(items, index) {
       state.items = items.map(it => ({
