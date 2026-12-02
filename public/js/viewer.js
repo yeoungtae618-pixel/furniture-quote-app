@@ -150,19 +150,12 @@ document.addEventListener('DOMContentLoaded', async () => {
     itemsBar.style.display = 'flex';
     itemsBar.innerHTML = '';
 
-    const CAT_ICONS = {
-      sink: '🍳', wardrobe: '🚪', shoe_cabinet: '👞', storage: '📦',
-      drawers: '🗄️', island: '🍽️', display_glass: '✨', prep_counter: '🔪',
-      tall_cabinet: '⚡', tv_console: '📺', hood_cabinet: '💨',
-      base_corner: '📐', upper_corner: '📐'
-    };
-
     // 0. 집안 전체 3D 쇼룸 바로가기 탭
     const houseBtn = document.createElement('button');
     houseBtn.type = 'button';
     houseBtn.className = 'view-mode-btn';
     houseBtn.style.cssText = 'padding:6px 14px; font-size:12px; font-weight:800; white-space:nowrap; border-radius:20px; color:var(--brand-dark); background:#FAF0E6; border:1px solid var(--brand);';
-    houseBtn.innerHTML = `🏠 집안 전체 3D 쇼룸`;
+    houseBtn.innerHTML = `집안 전체 3D 쇼룸`;
     houseBtn.addEventListener('click', () => {
       itemsBar.querySelectorAll('button').forEach(b => b.classList.remove('active'));
       houseBtn.classList.add('active');
@@ -175,8 +168,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       btn.type = 'button';
       btn.className = `view-mode-btn ${idx === 0 ? 'active' : ''}`;
       btn.style.cssText = 'padding:6px 14px; font-size:12px; font-weight:700; white-space:nowrap; border-radius:20px;';
-      const icon = CAT_ICONS[it.category] || '🛋️';
-      btn.innerHTML = `${icon} ${idx + 1}. ${it.name}`;
+      btn.innerHTML = `${idx + 1}. ${it.name}`;
 
       btn.addEventListener('click', () => {
         currentActiveItemIdx = idx;
