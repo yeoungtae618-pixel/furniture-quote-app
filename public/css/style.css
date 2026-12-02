@@ -1612,7 +1612,7 @@ input[type="range"].styled-range {
 }
 
 /* =========================================================
-   📱 스마트폰 모바일 UI/UX 전면 최적화 (가로 슬라이드 툴바 & 반응형)
+   스마트폰 모바일 UI/UX 전면 최적화 (가로 슬라이드 툴바 & 반응형)
    ========================================================= */
 
 @media (max-width: 768px) {
@@ -2096,3 +2096,24 @@ input[type="range"].styled-range {
     height: 300px !important;
   }
 }
+
+/* 수주 관리 · 스케치 · 산출식 */
+.chip-cat-icon:empty { display: none !important; }
+.order-toolbar { display: flex; gap: 8px; margin: 16px 0; }
+.order-toolbar .input-control { flex: 1; min-width: 0; }
+.order-toolbar .btn-sm, .order-actions .btn-sm { width: auto; flex: 0 0 auto; white-space: nowrap; }
+#order-form { margin-bottom: 16px; }
+.order-form-grid, .formula-price-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; margin-bottom: 10px; }
+.order-form-grid .input-control, #order-form textarea { margin-top: 4px; width: 100%; }
+.order-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px 16px; padding: 14px 16px; margin-bottom: 10px; }
+.order-row .order-actions { grid-column: 1 / -1; }
+.order-sub { font-size: 12.5px; color: var(--text-secondary); margin-top: 3px; overflow-wrap: anywhere; }
+.order-price { text-align: right; white-space: nowrap; }
+.order-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.linked-order-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 14px; margin-bottom: 14px; background: var(--brand-soft); border: 1px solid var(--border-strong); border-radius: var(--radius-md); }
+.linked-order-bar button { width: auto; }
+.formula-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin-bottom: 16px; }
+.formula-details { margin: 10px 0; }
+.formula-details summary { cursor: pointer; font-weight: 700; padding: 8px 0; color: var(--brand-dark); }
+.sketch-elev-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.sketch-plan-warn { color: #B45309; font-weight: 700; font-size: 13px; margin-bottom: 4px; }
