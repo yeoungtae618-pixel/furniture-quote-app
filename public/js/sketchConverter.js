@@ -434,8 +434,11 @@
   async function toBase64DataUrl(src) {
     if (!src) return null;
     const img = new Image();
-    img.src = src;
-    await img.decode();
+    await new Promise((resolve, reject) => {
+      img.onload = resolve;
+      img.onerror = () => reject(new Error('사진을 열지 못했습니다. JPG나 PNG로 올려주세요.'));
+      img.src = src;
+    });
     const scale = Math.min(1, 2200 / Math.max(img.naturalWidth, img.naturalHeight));
     const canvas = document.createElement('canvas');
     canvas.width = Math.round(img.naturalWidth * scale);
