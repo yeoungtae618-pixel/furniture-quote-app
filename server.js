@@ -725,8 +725,9 @@ app.post('/api/sketch/analyze', async (req, res) => {
 4. 배치 좌표 (평면도 기준, 방의 왼쪽 위 모서리가 0,0, 오른쪽이 x, 아래가 y, 단위 mm):
    - x, y는 회전한 뒤 가구가 차지하는 사각형의 왼쪽 위 좌표입니다. 스케치에서 위치를 알 수 없으면 null로 두세요.
    - rot: 등을 대는 벽이 위쪽이면 0, 왼쪽이면 90, 아래쪽이면 180, 오른쪽이면 270.
-5. ㄱ자는 layout "L", ㄷ자는 "U"로 하고 꺾인 쪽 길이를 sideLength에 적으세요.
+5. 꺾인 쪽이 왼쪽인 ㄱ자는 layout "L", 오른쪽이면 "R", ㄷ자는 "U"로 하고 꺾인 쪽 길이를 sideLength에 적으세요.
 6. 글씨가 흐리거나 추정한 치수가 있는 품목은 uncertain을 true로 하고 무엇이 불확실한지 notes에 적으세요. 보이지 않는 품목을 지어내지 마세요.
+7. 씽크대 상부장은 따로 품목으로 만들지 말고 같은 하부장(category "sink")에 합치세요. 상부장이 있으면 hasUpper true, 없으면 false로 하고 상부장 높이 upperH(미기재 700), 상부장 깊이 upperD(미기재 350), 상판과 상부장 사이 벽 높이 midH(미기재 650)를 적으세요. 이때 h는 하부장 높이입니다.
 
 [반환 JSON 스키마]
 {
@@ -747,6 +748,10 @@ app.post('/api/sketch/analyze', async (req, res) => {
       "h": 2460,
       "layout": "I",
       "sideLength": 0,
+      "hasUpper": false,
+      "upperH": 700,
+      "upperD": 350,
+      "midH": 650,
       "x": 0,
       "y": 0,
       "rot": 0,
@@ -862,7 +867,13 @@ app.post('/api/sketch/analyze', async (req, res) => {
         w: Math.max(100, parseInt(it.w, 10) || 900),
         d: Math.max(50, parseInt(it.d, 10) || (cat === 'shoe_cabinet' ? 350 : 600)),
         h: Math.max(100, parseInt(it.h, 10) || (cat === 'sink' ? 860 : ceilH)),
-        layout: ['I', 'L', 'U'].includes(it.layout) ? it.layout : 'I',
+        layout: ['I', 'L', 'R', 'U'].includes(it.layout) ? it.layout : 'I',
+        ...(cat === 'sink' ? {
+          hasUpper: it.hasUpper !== false,
+          upperH: parseInt(it.upperH, 10) || 700,
+          upperD: parseInt(it.upperD, 10) || 350,
+          midH: parseInt(it.midH, 10) || 650
+        } : {}),
         sideLength: Math.max(0, parseInt(it.sideLength, 10) || 0),
         x: Number.isFinite(it.x) ? Math.round(it.x) : null,
         y: Number.isFinite(it.y) ? Math.round(it.y) : null,
