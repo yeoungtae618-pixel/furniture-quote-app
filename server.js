@@ -802,7 +802,7 @@ app.post('/api/sketch/analyze', async (req, res) => {
           if (available.length > 0) {
             // 최신 버전 우선 정렬 (내림차순)
             available.sort((a, b) => b.localeCompare(a));
-            models = Array.from(new Set([...available, ...models]));
+            models = Array.from(new Set([...available.slice(0, 2), ...models]));
           }
         }
       } catch (e) {
@@ -810,11 +810,14 @@ app.post('/api/sketch/analyze', async (req, res) => {
       }
 
       let lastErr = null;
+      const deadline = Date.now() + 75000;
       for (const modelName of models) {
+        if (Date.now() > deadline) break;
         try {
           const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${encodeURIComponent(cfg.apiKey)}`;
           const gemRes = await fetch(url, {
             method: 'POST',
+            signal: AbortSignal.timeout(60000),
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               contents: [{
