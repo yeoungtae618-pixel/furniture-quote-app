@@ -374,7 +374,7 @@
             document.getElementById('sketch-ai-apikey').value = '';
             document.getElementById('sketch-ai-config-panel').style.display = 'none';
             await checkAiConfigStatus();
-            if (window.showToast) window.showToast('AI 비전 인식 키가 저장되었습니다! 도면을 분석합니다.');
+            if (window.showToast) window.showToast('AI 키를 저장했습니다.');
             if (currentSketch.imageSrc) {
               await analyzeCurrentImageWithAI();
             }
@@ -447,71 +447,190 @@
     return canvas.toDataURL('image/jpeg', 0.9);
   }
 
-    async function analyzeCurrentImageWithAI() {
+  // 판독 진행 화면
+  const READ_STEPS = ['사진 준비', '사진 전송', 'AI 판독', '도면 정리'];
+  let readJob = null;
+
+  function showReadBox(job) {
+    let box = document.getElementById('sketch-read-box');
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'sketch-read-box';
+      box.setAttribute('role', 'dialog');
+      box.setAttribute('aria-live', 'polite');
+      document.body.appendChild(box);
+    }
+    box.innerHTML = `<div class="read-card">
+      <div class="read-photo"><img alt="판독 중인 사진"><div class="read-scan"></div></div>
+      <div class="read-head"><strong class="read-title">판독 중</strong><span class="read-time">0초</span></div>
+      <div class="read-bar"><div></div></div>
+      <ol class="read-steps">${READ_STEPS.map(t => `<li><i></i><span>${t}</span><em></em></li>`).join('')}</ol>
+      <div class="read-msg"></div>
+      <div class="read-actions"></div></div>`;
+    box.querySelector('img').src = currentSketch.imageSrc;
+    box.style.display = 'flex';
+    job.box = box;
+    job.started = Date.now();
+    job.timer = setInterval(() => {
+      box.querySelector('.read-time').textContent = Math.floor((Date.now() - job.started) / 1000) + '초';
+    }, 500);
+    readButtons(job, [['취소', () => cancelRead(job)]]);
+  }
+
+  function readButtons(job, list) {
+    const wrap = job.box.querySelector('.read-actions');
+    wrap.innerHTML = '';
+    list.forEach(([label, fn], i) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = (i === 0 && list.length > 1 ? 'btn-primary' : 'btn-outline') + ' btn-sm';
+      btn.textContent = label;
+      btn.onclick = fn;
+      wrap.appendChild(btn);
+    });
+  }
+
+  function readStep(job, index, note) {
+    job.step = index;
+    job.box.querySelectorAll('.read-steps li').forEach((li, i) => {
+      li.className = i < index ? 'done' : (i === index ? 'now' : '');
+      li.querySelector('em').textContent = i === index ? (note || '') : (i < index ? '완료' : '');
+    });
+    const bar = job.box.querySelector('.read-bar');
+    bar.classList.toggle('waiting', index === 2);
+    bar.firstElementChild.style.width = [10, 30, 60, 90, 100][index] + '%';
+  }
+
+  function closeRead(job) {
+    clearInterval(job.timer);
+    if (readJob !== job) return;
+    readJob = null;
+    job.box.style.display = 'none';
+  }
+
+  function cancelRead(job) {
+    job.cancelled = true;
+    if (job.xhr) job.xhr.abort();
+    closeRead(job);
+    setReadBadge('판독을 취소했습니다.', '#B45309');
+  }
+
+  function setReadBadge(text, color) {
+    const badge = document.getElementById('sketch-status-badge');
+    if (!badge) return;
+    badge.textContent = text;
+    badge.style.color = color;
+  }
+
+  function failRead(job, message, needKey) {
+    clearInterval(job.timer);
+    job.box.querySelector('.read-card').classList.add('failed');
+    job.box.querySelector('.read-title').textContent = '판독 실패';
+    const li = job.box.querySelectorAll('.read-steps li')[job.step];
+    li.className = 'bad';
+    li.querySelector('em').textContent = '실패';
+    job.box.querySelector('.read-msg').textContent = message;
+    setReadBadge('판독 실패', '#DC2626');
+    const list = [['다시 시도', () => {
+      closeRead(job);
+      analyzeCurrentImageWithAI();
+    }]];
+    if (needKey) {
+      list.unshift(['AI 키 설정', () => {
+        closeRead(job);
+        document.getElementById('sketch-ai-config-panel').style.display = 'block';
+        document.getElementById('sketch-ai-apikey').focus();
+      }]);
+    }
+    list.push(['닫기', () => closeRead(job)]);
+    readButtons(job, list);
+  }
+
+  function sendSketch(job, payload) {
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      job.xhr = xhr;
+      xhr.open('POST', '/api/sketch/analyze');
+      xhr.setRequestHeader('Content-Type', 'application/json');
+      xhr.timeout = 150000;
+      xhr.upload.onprogress = e => {
+        if (e.lengthComputable && job.step === 1) readStep(job, 1, Math.round(e.loaded / e.total * 100) + '%');
+      };
+      xhr.upload.onload = () => readStep(job, 2, '읽는 중');
+      xhr.onload = () => {
+        if (xhr.status === 401) return reject(new Error('로그인이 풀렸습니다. 새로고침 후 다시 로그인해주세요.'));
+        try {
+          resolve(JSON.parse(xhr.responseText));
+        } catch (err) {
+          reject(new Error(`서버 응답을 읽지 못했습니다. (${xhr.status})`));
+        }
+      };
+      xhr.onerror = () => reject(new Error('서버에 연결하지 못했습니다.'));
+      xhr.ontimeout = () => reject(new Error('응답이 너무 오래 걸립니다.'));
+      xhr.onabort = () => reject(new Error('취소됨'));
+      xhr.send(JSON.stringify(payload));
+    });
+  }
+
+  async function analyzeCurrentImageWithAI() {
     if (!currentSketch.imageSrc) {
       alert('먼저 분석할 스케치 사진을 업로드해주세요.');
       return;
     }
-
-    const badge = document.getElementById('sketch-status-badge');
-    const btnReanalyze = document.getElementById('btn-sketch-ai-analyze');
-    if (badge) {
-      badge.innerHTML = '<strong>AI 비전이 스케치 사진 속 손글씨 치수(mm)와 가구 구조를 정밀 판독 중입니다...</strong>';
-      badge.style.color = '#2563EB';
-    }
-    if (btnReanalyze) {
-      btnReanalyze.disabled = true;
-      btnReanalyze.innerText = 'AI 판독 중...';
+    if (readJob) cancelRead(readJob);
+    const job = { step: 0, cancelled: false };
+    readJob = job;
+    showReadBox(job);
+    readStep(job, 0);
+    setReadBadge('판독 중', '#2563EB');
+    const btn = document.getElementById('btn-sketch-ai-analyze');
+    if (btn) {
+      btn.disabled = true;
+      btn.innerText = '판독 중';
     }
 
     try {
-      const dataUrl = await toBase64DataUrl(currentSketch.imageSrc);
-      const localCfg = getLocalAiConfig();
-      const payload = { imageBase64: dataUrl };
-      if (localCfg && localCfg.apiKey) {
-        payload.apiKey = localCfg.apiKey;
-        payload.provider = localCfg.provider;
+      const imageBase64 = await toBase64DataUrl(currentSketch.imageSrc);
+      if (job.cancelled) return;
+      readStep(job, 1, '0%');
+      const data = await sendSketch(job, { imageBase64 });
+      if (job.cancelled) return;
+      if (!data.success || !data.analysis) {
+        const message = data.message || '사진을 읽지 못했습니다.';
+        failRead(job, message, data.needApiKey || /API key/i.test(message));
+        return;
       }
-      const res = await fetch('/api/sketch/analyze', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
-      const data = await res.json();
-
-      if (data.success && data.analysis) {
-        currentSketch.room = data.analysis.room || currentSketch.room;
-        currentSketch.items = data.analysis.items || [];
-        renderSketchWorkspace();
-        hideResult();
-        if (badge) {
-          badge.innerHTML = `<strong>AI 정밀 판독 완료 (${data.provider === 'openai' ? 'GPT-4o' : 'Gemini Vision'})</strong>: ${data.analysis.summary || (currentSketch.items.length + '개 가구/구역 인식')}`;
-          badge.style.color = '#059669';
-        }
-        if (window.showToast) {
-          window.showToast(`AI가 스케치에서 ${currentSketch.items.length}개 가구와 치수를 자동으로 읽어냈습니다!`);
-        }
-      } else {
-        if (data.needApiKey || (data.message && data.message.includes('API key'))) {
-          const panel = document.getElementById('sketch-ai-config-panel');
-          if (panel) panel.style.display = 'block';
-        }
-        if (badge) {
-          badge.innerHTML = `${data.message || 'AI 판독 실패 — 아래 표에서 직접 치수를 수정하거나 AI 키를 확인해주세요.'}`;
-          badge.style.color = '#DC2626';
-        }
-        if (window.showToast) window.showToast(data.message || 'AI 판독 실패');
+      readStep(job, 3);
+      currentSketch.room = data.analysis.room || currentSketch.room;
+      currentSketch.items = data.analysis.items || [];
+      renderSketchWorkspace();
+      hideResult();
+      const count = currentSketch.items.length;
+      const doubt = currentSketch.items.filter(i => i.uncertain).length;
+      clearInterval(job.timer);
+      if (!count) {
+        failRead(job, '사진에서 가구를 찾지 못했습니다.');
+        return;
       }
+      readStep(job, 4);
+      const text = `품목 ${count}개` + (doubt ? `, 확인 필요 ${doubt}개` : '');
+      job.box.querySelector('.read-card').classList.add('finished');
+      job.box.querySelector('.read-bar').classList.remove('waiting');
+      job.box.querySelector('.read-bar').firstElementChild.style.width = '100%';
+      job.box.querySelector('.read-title').textContent = '판독 완료';
+      job.box.querySelector('.read-msg').textContent = text;
+      setReadBadge('판독 완료: ' + text, '#059669');
+      const list = document.getElementById('sketch-items-list');
+      readButtons(job, [['결과 확인', () => {
+        closeRead(job);
+        list.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }], ['닫기', () => closeRead(job)]]);
     } catch (err) {
-      console.error('AI analyze error:', err);
-      if (badge) {
-        badge.innerHTML = `AI 판독 중 통신 오류가 발생했습니다. (${err.message})`;
-        badge.style.color = '#DC2626';
-      }
+      if (!job.cancelled) failRead(job, err.message);
     } finally {
-      if (btnReanalyze) {
-        btnReanalyze.disabled = false;
-        btnReanalyze.innerText = 'AI로 도면 다시 판독';
+      if (btn && (!readJob || readJob === job)) {
+        btn.disabled = false;
+        btn.innerText = 'AI 판독';
       }
     }
   }
@@ -1102,6 +1221,36 @@
         background: var(--brand-soft);
         border-color: var(--brand-dark);
       }
+      #sketch-read-box { display:none; position:fixed; inset:0; z-index:5000; align-items:center; justify-content:center; padding:16px; background:rgba(42,33,27,0.55); }
+      .read-card { width:min(420px, 100%); max-height:92vh; overflow-y:auto; background:#fff; border-radius:14px; padding:18px; box-sizing:border-box; }
+      .read-photo { position:relative; overflow:hidden; height:200px; border-radius:10px; background:#F1F5F9; }
+      .read-photo img { width:100%; height:100%; object-fit:contain; display:block; }
+      .read-scan { position:absolute; left:0; right:0; top:0; height:36px; background:linear-gradient(rgba(37,99,235,0), rgba(37,99,235,0.35)); border-bottom:2px solid #2563EB; animation:readScan 2s ease-in-out infinite alternate; }
+      .read-card.failed .read-scan, .read-card.finished .read-scan { display:none; }
+      @keyframes readScan { from { transform:translateY(-36px); } to { transform:translateY(164px); } }
+      .read-head { display:flex; justify-content:space-between; align-items:baseline; margin:14px 0 8px; font-size:16px; }
+      .read-time { font-size:14px; color:var(--text-secondary); font-variant-numeric:tabular-nums; }
+      .read-bar { height:8px; border-radius:4px; background:#E5E7EB; overflow:hidden; }
+      .read-bar div { height:100%; width:0; background:#2563EB; transition:width 0.3s; }
+      .read-bar.waiting div { width:35% !important; animation:readWait 1.2s linear infinite; }
+      @keyframes readWait { from { transform:translateX(-100%); } to { transform:translateX(290%); } }
+      .read-card.finished .read-bar div { background:#059669; }
+      .read-card.failed .read-bar div { background:#DC2626; animation:none; width:100% !important; transform:none; }
+      .read-steps { list-style:none; margin:14px 0 0; padding:0; }
+      .read-steps li { display:flex; align-items:center; gap:10px; padding:6px 0; font-size:14px; color:#9CA3AF; }
+      .read-steps i { width:14px; height:14px; border-radius:50%; border:2px solid #D1D5DB; box-sizing:border-box; flex-shrink:0; }
+      .read-steps em { margin-left:auto; font-style:normal; font-size:13px; }
+      .read-steps .done { color:#047857; }
+      .read-steps .done i { background:#059669; border-color:#059669; }
+      .read-steps .now { color:#1D4ED8; font-weight:700; }
+      .read-steps .now i { border-color:#2563EB; border-top-color:transparent; animation:readSpin 0.8s linear infinite; }
+      .read-steps .bad { color:#DC2626; font-weight:700; }
+      .read-steps .bad i { background:#DC2626; border-color:#DC2626; }
+      @keyframes readSpin { to { transform:rotate(360deg); } }
+      .read-msg { font-size:14px; font-weight:600; margin-top:8px; overflow-wrap:anywhere; }
+      .read-card.failed .read-msg { color:#DC2626; }
+      .read-actions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px; margin-top:14px; }
+      .read-actions button { width:auto; }
       .sketch-image-stage {
         flex: 1;
         background: #F8FAFC;
