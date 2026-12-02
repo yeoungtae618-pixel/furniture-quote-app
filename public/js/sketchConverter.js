@@ -792,8 +792,9 @@
         </div>
         <div class="sketch-item-grid">
           ${num('가로', 'w', item.w)}${num('깊이', 'd', item.d)}${num('높이', 'h', item.h)}
-          <label>형태<select data-k="layout" class="form-control">${options({ I: '일자', L: 'ㄱ자', U: 'ㄷ자' }, item.layout || 'I')}</select></label>
+          <label>형태<select data-k="layout" class="form-control">${options({ I: '일자', L: 'ㄱ자(왼쪽)', R: 'ㄱ자(오른쪽)', U: 'ㄷ자' }, item.layout || 'I')}</select></label>
           ${num('꺾인 길이', 'sideLength', item.sideLength || 0)}
+          ${item.category === 'sink' ? `<label>상부장<select data-k="hasUpper" class="form-control">${options({ 1: '있음', 0: '없음' }, item.hasUpper === false ? 0 : 1)}</select></label>${num('상부 높이', 'upperH', item.upperH || 700)}${num('상부 깊이', 'upperD', item.upperD || 350)}${num('벽면 높이', 'midH', item.midH || 650)}` : ''}
           ${num('왼쪽에서', 'x', item.x)}${num('위에서', 'y', item.y)}
           <label>벽면<select data-k="rot" class="form-control">${options({ 0: '위쪽 벽', 90: '왼쪽 벽', 180: '아래쪽 벽', 270: '오른쪽 벽' }, item.rot || 0)}</select></label>
         </div>
@@ -802,7 +803,8 @@
       row.querySelectorAll('[data-k]').forEach(el => {
         el.onchange = () => {
           const key = el.dataset.k;
-          if (['w', 'd', 'h', 'sideLength', 'rot'].includes(key)) item[key] = Math.max(0, parseInt(el.value, 10) || 0);
+          if (key === 'hasUpper') item.hasUpper = el.value === '1';
+          else if (['w', 'd', 'h', 'sideLength', 'rot', 'upperH', 'upperD', 'midH'].includes(key)) item[key] = Math.max(0, parseInt(el.value, 10) || 0);
           else if (key === 'x' || key === 'y') item[key] = el.value === '' ? null : parseInt(el.value, 10);
           else item[key] = el.value;
           renderOverlayPins();
@@ -826,40 +828,105 @@
     });
   }
 
+  function resultOpen() {
+    const box = document.getElementById('sketch-result');
+    return Boolean(box && box.style.display === 'block');
+  }
+
   function hideResult() {
     const box = document.getElementById('sketch-result');
     if (box) box.style.display = 'none';
+    placeViewer('sketch');
   }
 
-  function drawPlans() {
-    const box = document.getElementById('sketch-result');
-    if (!box || box.style.display === 'none' || !window.SketchPlan) return;
-    document.getElementById('sketch-plan-svg').innerHTML = window.SketchPlan.plan(currentSketch.room, currentSketch.items);
-    document.getElementById('sketch-elev-svg').innerHTML = window.SketchPlan.elevations(currentSketch.items);
-    document.getElementById('sketch-3d-img').style.opacity = 0.35;
-    document.getElementById('sketch-3d-stale').style.display = 'block';
+  // 3D 설계 탭의 뷰어를 스케치 결과 자리로 옮겨 같은 도면을 그대로 쓴다
+  let viewerHome = null;
+
+  function placeViewer(view) {
+    const viewer = document.getElementById('canvas-container').closest('.card');
+    const pills = document.getElementById('order-items-pills').parentElement;
+    const parts = [pills, viewer];
+    if (!viewerHome) {
+      viewerHome = parts.map(el => {
+        const mark = document.createComment('viewer');
+        el.parentNode.insertBefore(mark, el);
+        return mark;
+      });
+    }
+    const slot = document.getElementById('sketch-viewer-slot');
+    if (view === 'sketch' && slot && resultOpen()) slot.append(...parts);
+    else parts.forEach((el, i) => viewerHome[i].parentNode.insertBefore(el, viewerHome[i].nextSibling));
+    setTimeout(() => window.fianceApp.resizeViewer(), 60);
   }
+  window.placeViewer = placeViewer;
+
+  let syncing = false;
+
+  function drawPlans(push = true) {
+    if (!resultOpen() || !window.SketchPlan) return;
+    document.getElementById('sketch-plan-svg').innerHTML = window.SketchPlan.plan(currentSketch.room, currentSketch.items);
+    if (push && currentSketch.items.length) {
+      syncSketchToStateItems();
+      window.fianceApp.redrawHouse();
+    }
+  }
+
+  // 뷰어에서 고친 치수를 스케치 표로 되돌려 받는다
+  window.sketchPull = () => {
+    if (syncing || !resultOpen() || !window.state) return;
+    const linked = window.state.items.filter(i => i.sketchId !== undefined);
+    if (!linked.length) return;
+    let changed = false;
+    currentSketch.items = currentSketch.items.filter(it => {
+      const item = linked.find(i => i.sketchId === it.id);
+      if (!item) {
+        changed = true;
+        return false;
+      }
+      const sp = item.spec;
+      const low = ['sink', 'island', 'drawers'].includes(it.category);
+      const next = {
+        w: sp.totalWidth,
+        d: it.category === 'island' ? sp.islandDepth : sp.lowerDepth,
+        h: low ? sp.lowerHeight : sp.ceilingHeight
+      };
+      if (it.category === 'sink') {
+        next.sideLength = it.layout === 'I' ? it.sideLength : sp.sideLength;
+        next.hasUpper = sp.hasUpperCabinets;
+        next.upperH = sp.upperHeight;
+        next.upperD = sp.upperDepth;
+        next.midH = sp.midwayHeight;
+      }
+      Object.keys(next).forEach(k => {
+        if (next[k] === undefined || next[k] === it[k]) return;
+        it[k] = next[k];
+        changed = true;
+      });
+      if (sp.floorPos) {
+        sp.floorPos.w = it.w;
+        sp.floorPos.d = it.d;
+      }
+      return true;
+    });
+    if (!changed) return;
+    renderItemsTable();
+    renderOverlayPins();
+    drawPlans(false);
+  };
 
   async function generateAll() {
     if (!currentSketch.items.length) return alert('품목이 없습니다.');
     if (currentSketch.items.some(i => !i.w || !i.d || !i.h)) return alert('가로·깊이·높이가 비어 있는 품목이 있습니다.');
     const doubt = currentSketch.items.filter(i => i.uncertain).length;
     if (doubt && !confirm(`확인이 필요한 품목이 ${doubt}개 있습니다. 이대로 만들까요?`)) return;
-    const btn = document.getElementById('btn-sketch-generate');
-    btn.disabled = true;
-    try {
-      if (!syncSketchToStateItems()) return alert('도면 화면을 불러오지 못했습니다.');
-      document.getElementById('sketch-result').style.display = 'block';
-      drawPlans();
-      const image = await window.fianceApp.captureHouse();
-      const img = document.getElementById('sketch-3d-img');
-      img.src = image;
-      img.style.opacity = 1;
-      document.getElementById('sketch-3d-stale').style.display = 'none';
+    if (!window.state || !window.fianceApp) return alert('도면 화면을 불러오지 못했습니다.');
+    document.getElementById('sketch-result').style.display = 'block';
+    drawPlans();
+    placeViewer('sketch');
+    setTimeout(() => {
+      document.getElementById('btn-viewmode-fullhouse').click();
       document.getElementById('sketch-result').scrollIntoView({ behavior: 'smooth' });
-    } finally {
-      btn.disabled = false;
-    }
+    }, 150);
   }
 
   window.sketchDraft = {
@@ -883,7 +950,7 @@
       renderSketchWorkspace();
       if (saved.made && currentSketch.items.length) {
         document.getElementById('sketch-result').style.display = 'block';
-        drawPlans();
+        drawPlans(false);
       }
     }
   };
@@ -910,51 +977,87 @@
     if (!window.state || !window.fianceApp) return false;
     const st = window.state;
     const room = currentSketch.room;
-    const base = st.spec;
     const catMap = { tall: 'tall_cabinet' };
-    const layoutMap = { I: 'straight', L: 'l_left', U: 'u_shape' };
-    const placed = window.SketchPlan.place(room, currentSketch.items);
+    const layoutMap = { I: 'straight', L: 'l_left', R: 'l_right', U: 'u_shape' };
 
-    st.items = currentSketch.items.map((it, idx) => {
-      const category = catMap[it.category] || it.category;
-      const isSink = category === 'sink';
-      const layoutType = isSink ? (layoutMap[it.layout] || 'straight') : 'straight';
-      const sinkBay = Math.round(it.w * 0.37);
-      const cookBay = Math.round(it.w * 0.33);
-      const p = placed[idx];
-      return {
-        id: 'item_sk_' + idx + '_' + Date.now(),
-        name: it.name,
-        category,
-        selectedDoor: st.selectedDoor,
-        pricing: {},
-        spec: {
-          ...base,
-          category,
-          layoutType,
-          sideLength: it.sideLength || 1800,
-          wingHasUpper: false,
-          totalWidth: it.w,
-          ceilingHeight: isSink || ['drawers', 'island', 'tv_console'].includes(category) ? room.ceilingHeight : it.h,
-          lowerHeight: it.h,
-          lowerDepth: it.d,
-          wardrobeDepth: it.d,
-          islandDepth: it.d,
-          sinkBayWidth: sinkBay,
-          cooktopBayWidth: cookBay,
-          prepBayWidth: it.w - sinkBay - cookBay,
-          tallCabinet: 'none',
-          tallCabinetWidth: category === 'tall_cabinet' ? it.w : 600,
-          hasUpperCabinets: isSink,
-          floorPos: { x: p.x, y: p.y, rot: p.rot, w: it.w, d: it.d, roomW: room.width, roomD: room.depth }
-        }
-      };
+    // 상부장만 따로 적힌 품목은 하부장과 한 세트로 합친다
+    const isUpper = it => /상부장/.test(it.name || '') && !/하부/.test(it.name || '');
+    currentSketch.items.filter(isUpper).forEach(up => {
+      const base = currentSketch.items.find(it => it.category === 'sink' && !isUpper(it));
+      if (!base) return;
+      base.hasUpper = true;
+      base.upperH = up.h;
+      base.upperD = up.d;
+      currentSketch.items = currentSketch.items.filter(it => it !== up);
     });
-    const sinkIdx = st.items.findIndex(i => i.category === 'sink');
-    st.activeItemIndex = sinkIdx >= 0 ? sinkIdx : 0;
-    st.spec = JSON.parse(JSON.stringify(st.items[st.activeItemIndex].spec));
-    st.sketchPlan = JSON.parse(JSON.stringify({ room, items: currentSketch.items }));
-    window.fianceApp.refresh();
+
+    const currentId = (st.items[st.activeItemIndex] || {}).sketchId;
+    const placed = window.SketchPlan.place(room, currentSketch.items);
+    syncing = true;
+    try {
+      st.items = currentSketch.items.map((it, idx) => {
+        const category = catMap[it.category] || it.category;
+        const isSink = category === 'sink';
+        const old = st.items.find(o => o.sketchId === it.id && o.category === category);
+        const base = old ? old.spec : st.spec;
+        if (isSink) {
+          if (it.h > 1100) it.h = 860;
+          if (it.hasUpper === undefined) it.hasUpper = true;
+          it.upperH = it.upperH || 700;
+          it.upperD = it.upperD || 350;
+          it.midH = it.midH || 650;
+        }
+        const sameW = old && old.spec.totalWidth === it.w;
+        const sinkBay = sameW ? base.sinkBayWidth : Math.round(it.w * 0.37);
+        const cookBay = sameW ? base.cooktopBayWidth : Math.round(it.w * 0.33);
+        const p = placed[idx];
+        const tallType = /냉장고/.test(it.name) ? 'fridge' : (/팬트리|수납/.test(it.name) ? 'pantry' : 'appliance');
+        return {
+          ...(old || {}),
+          id: old ? old.id : 'item_sk_' + idx + '_' + Date.now(),
+          sketchId: it.id,
+          name: it.name,
+          category,
+          selectedDoor: old ? old.selectedDoor : st.selectedDoor,
+          pricing: {},
+          spec: {
+            ...base,
+            category,
+            layoutType: isSink ? (layoutMap[it.layout] || 'straight') : 'straight',
+            sideLength: it.sideLength || 1800,
+            wingHasUpper: old ? base.wingHasUpper : false,
+            totalWidth: it.w,
+            ceilingHeight: isSink || ['drawers', 'island'].includes(category) ? room.ceilingHeight : it.h,
+            lowerHeight: it.h,
+            lowerDepth: it.d,
+            wardrobeDepth: it.d,
+            islandDepth: it.d,
+            sinkBayWidth: sinkBay,
+            cooktopBayWidth: cookBay,
+            prepBayWidth: it.w - sinkBay - cookBay,
+            tallCabinet: old ? base.tallCabinet : 'none',
+            tallCabinetWidth: category === 'tall_cabinet' ? it.w : 600,
+            tallCabinetType: old ? base.tallCabinetType : tallType,
+            hasUpperCabinets: isSink && it.hasUpper,
+            upperHeight: isSink ? it.upperH : 700,
+            upperDepth: isSink ? it.upperD : 350,
+            midwayHeight: isSink ? it.midH : 650,
+            floorPos: { x: p.x, y: p.y, rot: p.rot, w: it.w, d: it.d, roomW: room.width, roomD: room.depth }
+          }
+        };
+      });
+      let active = st.items.findIndex(i => i.sketchId === currentId);
+      if (active < 0) active = st.items.findIndex(i => i.category === 'sink');
+      st.activeItemIndex = Math.max(0, active);
+      const cur = st.items[st.activeItemIndex];
+      st.spec = JSON.parse(JSON.stringify(cur.spec));
+      st.selectedDoor = cur.selectedDoor;
+      st.sketchPlan = JSON.parse(JSON.stringify({ room, items: currentSketch.items }));
+      window.fianceApp.refresh();
+    } finally {
+      syncing = false;
+    }
+    renderItemsTable();
     return true;
   }
 
@@ -1183,12 +1286,10 @@
         </div>
       </div>
       <div id="sketch-result" style="display:none; margin-top:14px;">
-        <div class="card" style="padding:14px;"><div class="card-title">평면도</div><div id="sketch-plan-svg"></div></div>
-        <div class="card" style="padding:14px; margin-top:14px;"><div class="card-title">2D 정면도</div><div id="sketch-elev-svg"></div></div>
-        <div class="card" style="padding:14px; margin-top:14px;"><div class="card-title">3D</div><img id="sketch-3d-img" alt="3D 도면" style="width:100%; border-radius:8px;"><div id="sketch-3d-stale" style="display:none;">치수가 바뀌었습니다. 다시 만들기를 눌러 주세요.</div></div>
+        <div id="sketch-viewer-slot"></div>
+        <div class="card" style="padding:14px; margin-top:14px;"><div class="card-title">전체 배치 평면도</div><div id="sketch-plan-svg"></div></div>
         <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:14px;">
-          <button type="button" class="btn-outline btn-sm" id="btn-sketch-apply-3d" style="width:auto;">3D 화면에서 보기</button>
-          <button type="button" class="btn-outline btn-sm" id="btn-sketch-apply-2d" style="width:auto;">2D 화면에서 보기</button>
+          <button type="button" class="btn-outline btn-sm" id="btn-sketch-apply-3d" style="width:auto;">3D 설계에서 편집</button>
           <button type="button" class="btn-outline btn-sm" id="btn-sketch-apply-formula" style="width:auto;">공장 산출식으로</button>
           <button type="button" class="btn-primary btn-sm" id="btn-sketch-save-order" style="width:auto;">고객 수주로 저장</button>
         </div>
