@@ -262,7 +262,7 @@ function getLocalIpAddress() {
 
 // AI 키는 어떤 응답에도 포함하지 않음
 function publicSettings(settings) {
-  const { aiApiKey, ...rest } = settings;
+  const { aiApiKey, smsApiKey, smsApiSecret, ...rest } = settings;
   return rest;
 }
 
@@ -285,7 +285,7 @@ app.get('/api/settings', (req, res) => {
 
 app.post('/api/settings', (req, res) => {
   const current = readJson(SETTINGS_FILE, DEFAULT_SETTINGS);
-  const { aiApiKey, ...changes } = req.body;
+  const { aiApiKey, smsApiKey, smsApiSecret, smsSender, ...changes } = req.body;
   const updated = { ...current, ...changes };
   writeJson(SETTINGS_FILE, updated);
   res.json({ success: true, settings: publicSettings(updated) });
@@ -377,7 +377,12 @@ app.post('/api/quotes', (req, res) => {
       spec: req.body.spec || {},
       pricing: req.body.pricing || {},
       capturedImage: req.body.capturedImage || null,
-      memo: req.body.memo || ''
+      memo: req.body.memo || '',
+      siteName: req.body.siteName || '',
+      repName: req.body.repName || '',
+      measureDate: req.body.measureDate || '',
+      sketch: req.body.sketch || null,
+      source: req.body.source === 'manual' ? 'manual' : 'drawing'
     };
 
     quotes.push(newQuote);
@@ -391,6 +396,75 @@ app.post('/api/quotes', (req, res) => {
     });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+// 5-1. 견적/고객 정보 수정 (수기 입력 및 도면 재저장)
+app.patch('/api/quotes/:id', (req, res) => {
+  const quotes = readJson(QUOTES_FILE, []);
+  const quote = quotes.find(q => q.id === req.params.id);
+  if (!quote) return res.status(404).json({ success: false, message: '견적서를 찾을 수 없습니다.' });
+  const b = req.body || {};
+  const contractKeys = ['items', 'spec', 'pricing', 'capturedImage', 'sketch', 'orderGrandTotal', 'orderGrandDeposit'];
+  if (quote.status !== 'pending' && contractKeys.some(k => b[k] !== undefined)) {
+    return res.status(409).json({ success: false, message: '서명 또는 입금이 끝난 계약의 도면과 금액은 바꿀 수 없습니다. 상태를 견적 대기로 바꾼 뒤 수정하세요.' });
+  }
+  const fieldMap = { customerName: 'name', customerPhone: 'phone', customerAddress: 'address' };
+  Object.keys(fieldMap).forEach(k => {
+    if (b[k] !== undefined) quote.customer[fieldMap[k]] = String(b[k]).trim();
+  });
+  ['memo', 'siteName', 'repName', 'measureDate', ...contractKeys].forEach(k => {
+    if (b[k] !== undefined) quote[k] = b[k];
+  });
+  if (b.items !== undefined) quote.source = 'drawing';
+  if (['pending', 'signed', 'paid'].includes(b.status)) quote.status = b.status;
+  quote.updatedAt = new Date().toISOString();
+  writeJson(QUOTES_FILE, quotes);
+  res.json({ success: true, quote });
+});
+
+// 문자 발송 (솔라피)
+app.get('/api/sms/config', (req, res) => {
+  const st = readJson(SETTINGS_FILE, DEFAULT_SETTINGS);
+  res.json({ success: true, configured: !!(st.smsApiKey && st.smsApiSecret && st.smsSender), sender: st.smsSender || '' });
+});
+
+app.post('/api/sms/config', (req, res) => {
+  const st = readJson(SETTINGS_FILE, DEFAULT_SETTINGS);
+  const b = req.body || {};
+  if (b.apiKey) st.smsApiKey = String(b.apiKey).trim();
+  if (b.apiSecret) st.smsApiSecret = String(b.apiSecret).trim();
+  if (b.sender !== undefined) st.smsSender = String(b.sender).replace(/\D/g, '');
+  writeJson(SETTINGS_FILE, st);
+  res.json({ success: true, configured: !!(st.smsApiKey && st.smsApiSecret && st.smsSender) });
+});
+
+app.post('/api/sms/send', async (req, res) => {
+  const st = readJson(SETTINGS_FILE, DEFAULT_SETTINGS);
+  if (!st.smsApiKey || !st.smsApiSecret || !st.smsSender) {
+    return res.status(400).json({ success: false, needConfig: true, message: '문자 발송 설정이 없습니다.' });
+  }
+  const to = String((req.body && req.body.to) || '').replace(/\D/g, '');
+  const text = String((req.body && req.body.text) || '').trim();
+  if (!/^01\d{8,9}$/.test(to)) return res.status(400).json({ success: false, message: '휴대전화 번호를 확인해주세요.' });
+  if (!text || text.length > 1000) return res.status(400).json({ success: false, message: '문자 내용은 1~1000자여야 합니다.' });
+  try {
+    const date = new Date().toISOString();
+    const salt = crypto.randomBytes(16).toString('hex');
+    const signature = crypto.createHmac('sha256', st.smsApiSecret).update(date + salt).digest('hex');
+    const r = await fetch('https://api.solapi.com/messages/v4/send', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `HMAC-SHA256 apiKey=${st.smsApiKey}, date=${date}, salt=${salt}, signature=${signature}`
+      },
+      body: JSON.stringify({ message: { to, from: st.smsSender, text } })
+    });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) return res.status(502).json({ success: false, message: '발송 실패: ' + (data.errorMessage || r.status) });
+    res.json({ success: true, messageId: data.messageId || '', status: data.statusMessage || '접수됨' });
+  } catch (err) {
+    res.status(502).json({ success: false, message: '발송 실패: ' + err.message });
   }
 });
 
@@ -624,6 +698,12 @@ app.post('/api/sketch/analyze', async (req, res) => {
 3. 이미지 위치 좌표 (box):
    - 해당 가구/구역이 사진 내에서 차지하는 영역을 퍼센트(0~100) 좌표 { "x": 좌측%, "y": 상단%, "w": 너비%, "h": 높이% }로 정확히 추정하세요.
 
+4. 배치 좌표 (평면도 기준, 방의 왼쪽 위 모서리가 0,0, 오른쪽이 x, 아래가 y, 단위 mm):
+   - x, y는 회전한 뒤 가구가 차지하는 사각형의 왼쪽 위 좌표입니다. 스케치에서 위치를 알 수 없으면 null로 두세요.
+   - rot: 등을 대는 벽이 위쪽이면 0, 왼쪽이면 90, 아래쪽이면 180, 오른쪽이면 270.
+5. ㄱ자는 layout "L", ㄷ자는 "U"로 하고 꺾인 쪽 길이를 sideLength에 적으세요.
+6. 글씨가 흐리거나 추정한 치수가 있는 품목은 uncertain을 true로 하고 무엇이 불확실한지 notes에 적으세요. 보이지 않는 품목을 지어내지 마세요.
+
 [반환 JSON 스키마]
 {
   "summary": "판독 요약 1~2문장 (한국어)",
@@ -642,6 +722,11 @@ app.post('/api/sketch/analyze', async (req, res) => {
       "d": 975,
       "h": 2460,
       "layout": "I",
+      "sideLength": 0,
+      "x": 0,
+      "y": 0,
+      "rot": 0,
+      "uncertain": false,
       "box": { "x": 18, "y": 58, "w": 34, "h": 18 },
       "notes": "사진에서 읽은 세부 메모 (예: 일반 냉장고 800mm 수납 등 2칸 분할)"
     }
@@ -669,7 +754,7 @@ app.post('/api/sketch/analyze', async (req, res) => {
               ]
             }
           ],
-          max_tokens: 2048,
+          max_tokens: 4096,
           temperature: 0.1
         })
       });
@@ -689,7 +774,7 @@ app.post('/api/sketch/analyze', async (req, res) => {
           const available = (listData.models || [])
             .filter(m => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
             .map(m => m.name.replace(/^models\//, ''))
-            .filter(name => /flash/i.test(name) && !/lite|8b|audio|tts|live/i.test(name));
+            .filter(name => /flash/i.test(name) && !/lite|8b|audio|tts|live|image|robotics|computer/i.test(name));
           if (available.length > 0) {
             // 최신 버전 우선 정렬 (내림차순)
             available.sort((a, b) => b.localeCompare(a));
@@ -750,7 +835,12 @@ app.post('/api/sketch/analyze', async (req, res) => {
         w: Math.max(100, parseInt(it.w, 10) || 900),
         d: Math.max(50, parseInt(it.d, 10) || (cat === 'shoe_cabinet' ? 350 : 600)),
         h: Math.max(100, parseInt(it.h, 10) || (cat === 'sink' ? 860 : ceilH)),
-        layout: it.layout || 'I',
+        layout: ['I', 'L', 'U'].includes(it.layout) ? it.layout : 'I',
+        sideLength: Math.max(0, parseInt(it.sideLength, 10) || 0),
+        x: Number.isFinite(it.x) ? Math.round(it.x) : null,
+        y: Number.isFinite(it.y) ? Math.round(it.y) : null,
+        rot: [0, 90, 180, 270].includes(it.rot) ? it.rot : 0,
+        uncertain: it.uncertain === true || !parseInt(it.w, 10),
         color: SKETCH_CAT_COLORS[cat] || '#F1F5F9',
         box: {
           x: Math.min(90, Math.max(2, Number(box.x) || (15 + idx * 18))),
