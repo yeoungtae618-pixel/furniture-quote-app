@@ -1161,6 +1161,11 @@ class Furniture3DEngine {
   // =========================================================
   // 3. 맞춤 가구 다중 카테고리 3D 통합 빌더 (씽크대, 붙박이장, 신발장, 아일랜드, 장식장 등)
   // =========================================================
+  // 스케치에서 온 품목은 실측 깊이를 따른다
+  fitDepth(standard) {
+    return this.spec.floorPos ? (this.spec.lowerDepth || standard * 1000) / 1000 : standard;
+  }
+
   buildFurniture() {
     if (this.kitchenGroup) {
       this.scene.remove(this.kitchenGroup);
@@ -1566,7 +1571,7 @@ class Furniture3DEngine {
   buildWardrobe() {
     const W = (this.spec.totalWidth || 3000) / 1000;
     const CH = (this.spec.ceilingHeight || 2350) / 1000;
-    const D = 0.65;
+    const D = this.fitDepth(0.65);
     const plinthH = 0.08;
     const surroundH = 0.05;
     const T = 0.018;
@@ -1791,7 +1796,7 @@ class Furniture3DEngine {
   buildShoeCabinet() {
     const W = (this.spec.totalWidth || 1200) / 1000;
     const CH = (this.spec.ceilingHeight || 2300) / 1000;
-    const D = 0.38;
+    const D = this.fitDepth(0.38);
     const floatH = 0.20;
     const T = 0.018;
     const startX = -W / 2;
@@ -2164,7 +2169,7 @@ class Furniture3DEngine {
   buildDrawersUnit() {
     const W = (this.spec.totalWidth || 900) / 1000;
     const H = (this.spec.lowerHeight || 950) / 1000;
-    const D = 0.50;
+    const D = this.fitDepth(0.50);
     const plinthH = 0.08;
     const bodyH = H - plinthH;
     const bodyY = plinthH + bodyH / 2;
@@ -2209,7 +2214,7 @@ class Furniture3DEngine {
   buildStorageCabinet() {
     const W = (this.spec.totalWidth || 900) / 1000;
     const CH = (this.spec.ceilingHeight || 2100) / 1000;
-    const D = 0.45;
+    const D = this.fitDepth(0.45);
     const plinthH = 0.08;
     const bodyH = CH - plinthH;
     const bodyY = plinthH + bodyH / 2;
@@ -3640,6 +3645,8 @@ class Furniture3DEngine {
       'doorColor', 'doorStyle', 'countertopType', 'handleType', 'handleColor',
       'tileDesign', 'hoodType', 'cooktopType', 'faucetType', 'underlightTemp'
     ]);
+
+    if (newSpec.category && !newSpec.floorPos) this.spec.floorPos = null;
 
     for (const key of Object.keys(newSpec)) {
       const val = newSpec[key];
