@@ -11,7 +11,8 @@ const PORT = process.env.PORT || 3000;
 // ===================================================
 // 관리자 로그인 (비밀번호는 Railway Variables의 ADMIN_PASSWORD에서만 읽음)
 // ===================================================
-const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
+// 서버가 재시작돼도 로그인이 유지되도록 loadStore()에서 DB에 보관된 값으로 교체
+let sessionSecret = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
 const SESSION_MS = 30 * 24 * 60 * 60 * 1000;
 const MAX_LOGIN_FAILS = 5;
 const LOCK_MS = 15 * 60 * 1000;
@@ -19,7 +20,7 @@ let loginFails = 0;
 let lockedUntil = 0;
 
 function hmac(text) {
-  return crypto.createHmac('sha256', SESSION_SECRET).update(String(text)).digest('hex');
+  return crypto.createHmac('sha256', sessionSecret + (process.env.ADMIN_PASSWORD || '')).update(String(text)).digest('hex');
 }
 
 function safeEqual(a, b) {
@@ -120,6 +121,14 @@ async function loadStore() {
   await pool.query('CREATE TABLE IF NOT EXISTS app_data (key TEXT PRIMARY KEY, value JSONB NOT NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT now())');
   const { rows } = await pool.query('SELECT key, value FROM app_data');
   rows.forEach(row => store.set(row.key, row.value));
+  if (!process.env.SESSION_SECRET) {
+    if (!store.has('session_secret')) {
+      store.set('session_secret', sessionSecret);
+      dirtyKeys.add('session_secret');
+      await flushStore();
+    }
+    sessionSecret = store.get('session_secret');
+  }
 }
 
 async function saveDirty() {
@@ -278,6 +287,21 @@ app.get('/api/server-info', (req, res) => {
 });
 
 // 1. 설정 및 고정 단가표 조회/저장
+// 작업 중인 입력값 자동 저장
+const DRAFT_FILE = path.join(DATA_DIR, 'draft.json');
+const DRAFT_IMAGE_FILE = path.join(DATA_DIR, 'draft_image.json');
+
+app.get('/api/draft', (req, res) => {
+  res.json({ success: true, draft: readJson(DRAFT_FILE, {}), image: readJson(DRAFT_IMAGE_FILE, {}) });
+});
+
+app.post('/api/draft', (req, res) => {
+  const { draft, image } = req.body || {};
+  if (draft) writeJson(DRAFT_FILE, draft);
+  if (image) writeJson(DRAFT_IMAGE_FILE, image);
+  res.json({ success: true });
+});
+
 app.get('/api/settings', (req, res) => {
   const settings = { ...DEFAULT_SETTINGS, ...readJson(SETTINGS_FILE, DEFAULT_SETTINGS) };
   res.json({ success: true, settings: publicSettings(settings) });
