@@ -64,6 +64,12 @@ app.post('/login', express.urlencoded({ extended: false, limit: '10kb' }), (req,
   res.redirect(303, '/');
 });
 
+// 개발 요청 감시용: 내용 없이 대기 건수만 공개
+app.get('/api/dev-ping', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.json({ pending: readJson(DEV_REQUESTS_FILE, []).filter(r => r.status === 'pending').length });
+});
+
 // 고객용 견적 조회와 서명만 공개, 나머지 API는 로그인 필요
 app.use('/api', (req, res, next) => {
   const isPublic = (req.method === 'GET' && /^\/quotes\/[A-Za-z0-9-]+$/.test(req.path))
