@@ -176,6 +176,12 @@
     const container = document.getElementById('view-sketch');
     if (!container) return;
 
+    // 이미 만들어진 화면은 그대로 둔다
+    if (document.getElementById('sketch-items-list')) {
+      checkAiConfigStatus();
+      return;
+    }
+
     setupSketchDOM();
     bindSketchEvents();
     renderSketchWorkspace();
@@ -450,12 +456,12 @@
     const badge = document.getElementById('sketch-status-badge');
     const btnReanalyze = document.getElementById('btn-sketch-ai-analyze');
     if (badge) {
-      badge.innerHTML = '⏳ <strong>AI 비전이 스케치 사진 속 손글씨 치수(mm)와 가구 구조를 정밀 판독 중입니다...</strong>';
+      badge.innerHTML = '<strong>AI 비전이 스케치 사진 속 손글씨 치수(mm)와 가구 구조를 정밀 판독 중입니다...</strong>';
       badge.style.color = '#2563EB';
     }
     if (btnReanalyze) {
       btnReanalyze.disabled = true;
-      btnReanalyze.innerText = '⏳ AI 판독 중...';
+      btnReanalyze.innerText = 'AI 판독 중...';
     }
 
     try {
@@ -736,6 +742,32 @@
       btn.disabled = false;
     }
   }
+
+  window.sketchDraft = {
+    get() {
+      const box = document.getElementById('sketch-result');
+      return {
+        room: currentSketch.room,
+        items: currentSketch.items,
+        imageName: currentSketch.imageName,
+        made: Boolean(box && box.style.display === 'block')
+      };
+    },
+    image: () => currentSketch.imageSrc || '',
+    shrink: () => toBase64DataUrl(currentSketch.imageSrc),
+    set(saved, image) {
+      initSketchConverter();
+      currentSketch.room = { ...currentSketch.room, ...saved.room };
+      currentSketch.items = saved.items || [];
+      currentSketch.imageName = saved.imageName || '';
+      currentSketch.imageSrc = image || '';
+      renderSketchWorkspace();
+      if (saved.made && currentSketch.items.length) {
+        document.getElementById('sketch-result').style.display = 'block';
+        drawPlans();
+      }
+    }
+  };
 
   window.restoreSketch = plan => {
     currentSketch.room = { ...currentSketch.room, ...plan.room };
