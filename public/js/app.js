@@ -2471,6 +2471,8 @@ document.addEventListener('DOMContentLoaded', async () => {
       return `<span class="badge" style="background:#FFF3C4; color:#92400E; font-size:11px; padding:3px 8px; border-radius:10px;">대기중 (AI 감지 대기)</span>`;
     } else if (status === 'processing') {
       return `<span class="badge" style="background:#DBEAFE; color:#1E40AF; font-size:11px; padding:3px 8px; border-radius:10px;">AI 수정 처리중...</span>`;
+    } else if (status === 'review') {
+      return `<span class="badge" style="background:#EDE9FE; color:#5B21B6; font-size:11px; padding:3px 8px; border-radius:10px;">Claude에서 승인 대기</span>`;
     } else if (status === 'done') {
       return `<span class="badge" style="background:#D1FAE5; color:#065F46; font-size:11px; padding:3px 8px; border-radius:10px;">반영 완료</span>`;
     }
