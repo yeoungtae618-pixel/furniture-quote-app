@@ -3860,14 +3860,16 @@ class Furniture3DEngine {
     this.roomGroup = new THREE.Group();
     this.scene.add(this.roomGroup);
 
-    const floorW = 14;
-    const floorD = 10;
+    const planItem = items.find(i => i.spec && i.spec.floorPos);
+    const planRoom = planItem ? planItem.spec.floorPos : null;
+    const floorW = planRoom ? planRoom.roomW / 1000 : 14;
+    const floorD = planRoom ? planRoom.roomD / 1000 : 10;
     const ceilH = 2.45;
 
     // A. 바닥 (광폭 오크 원목 마루)
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(floorW, floorD), this.floorMat);
     floor.rotation.x = -Math.PI / 2;
-    floor.position.set(0, 0, floorD / 2 - 0.8);
+    floor.position.set(0, 0, planRoom ? floorD / 2 : floorD / 2 - 0.8);
     floor.receiveShadow = true;
     this.roomGroup.add(floor);
 
@@ -3878,15 +3880,15 @@ class Furniture3DEngine {
     this.roomGroup.add(backWall);
 
     // C. 좌측 벽 (주방 구역 벽 5.0m)
-    const leftWall = new THREE.Mesh(new THREE.PlaneGeometry(5.0, ceilH + 0.6), this.wallMat);
+    const leftWall = new THREE.Mesh(new THREE.PlaneGeometry(planRoom ? floorD : 5.0, ceilH + 0.6), this.wallMat);
     leftWall.rotation.y = Math.PI / 2;
-    leftWall.position.set(-floorW / 2, (ceilH + 0.6) / 2, 2.5);
+    leftWall.position.set(-floorW / 2, (ceilH + 0.6) / 2, planRoom ? floorD / 2 : 2.5);
     leftWall.receiveShadow = true;
     this.roomGroup.add(leftWall);
 
     // D. 인테리어 무드 파티션 (별도 자바라/파티션 품목이 없을 때만 기본 표시)
     const hasCustomPartition = items.some(i => i.category === 'partition');
-    if (!hasCustomPartition) {
+    if (!hasCustomPartition && !planRoom) {
       const partWall = new THREE.Mesh(new THREE.BoxGeometry(0.12, ceilH, 3.0), this.carcassWoodMat);
       partWall.position.set(1.4, ceilH / 2, 1.5);
       this.roomGroup.add(partWall);
@@ -3988,6 +3990,16 @@ class Furniture3DEngine {
       this.dimensionLines = [];
       if (this.dimBadges) {
         Object.values(this.dimBadges).forEach(b => { if (b) b.style.display = 'none'; });
+      }
+
+      // 스케치 평면도 좌표가 있으면 그 자리에 배치
+      const fp = spec.floorPos;
+      if (fp) {
+        const turned = fp.rot === 90 || fp.rot === 270;
+        const px = fp.rot === 90 ? fp.x : (fp.rot === 270 ? fp.x + fp.d : fp.x + fp.w / 2);
+        const pz = turned ? fp.y + fp.w / 2 : (fp.rot === 180 ? fp.y + fp.d : fp.y);
+        subGroup.rotation.y = { 0: 0, 90: Math.PI / 2, 180: Math.PI, 270: -Math.PI / 2 }[fp.rot] || 0;
+        subGroup.position.set((px - fp.roomW / 2) / 1000, 0, pz / 1000);
       }
 
       subGroup.userData.zone = cat;
