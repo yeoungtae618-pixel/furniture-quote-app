@@ -51,8 +51,10 @@
   function outline(it, p) {
     const depth = it.d;
     const side = Math.max(depth, it.sideLength || 1800);
-    if (it.category !== 'sink' || !['L', 'U'].includes(it.layout)) return null;
-    const pts = it.layout === 'L'
+    if (it.category !== 'sink' || !['L', 'R', 'U'].includes(it.layout)) return null;
+    const pts = it.layout === 'R'
+      ? [[0, 0], [it.w, 0], [it.w, side], [it.w - depth, side], [it.w - depth, depth], [0, depth]]
+      : it.layout === 'L'
       ? [[0, 0], [it.w, 0], [it.w, depth], [depth, depth], [depth, side], [0, side]]
       : [[0, 0], [it.w, 0], [it.w, side], [it.w - depth, side], [it.w - depth, depth], [depth, depth], [depth, side], [0, side]];
     const map = {
