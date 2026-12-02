@@ -340,4 +340,117 @@
     document.querySelectorAll('[data-nav="company"]').forEach(b => b.addEventListener('click', loadSmsConfig));
     setupFormula();
   });
+
+  // ---------------------------------------------------------------
+  // 작업 중인 값 자동 저장 / 복원
+  // ---------------------------------------------------------------
+  const DRAFT_FIELDS = ['field-site-name', 'field-client-name', 'field-client-phone', 'field-rep-name', 'field-measure-date', 'field-drain-pos', 'field-gas-pos', 'field-notes', 'cust-name', 'cust-phone', 'cust-address', 'sms-test-to'];
+  let lastDraft = '';
+  let lastImage = '';
+  let draftBusy = false;
+
+  function collectDraft() {
+    const st = window.state;
+    const fields = {};
+    DRAFT_FIELDS.forEach(id => {
+      const el = document.getElementById(id);
+      if (el) fields[id] = el.value;
+    });
+    const nav = document.querySelector('[data-nav].active');
+    return {
+      items: st.items,
+      activeItemIndex: st.activeItemIndex,
+      editingQuoteId: st.editingQuoteId || null,
+      sketchPlan: st.sketchPlan || null,
+      formula: window.formulaDraft.get(),
+      sketch: window.sketchDraft.get(),
+      fields,
+      view: nav ? nav.dataset.nav : 'studio'
+    };
+  }
+
+  async function saveDraft() {
+    if (draftBusy) return;
+    const text = JSON.stringify(collectDraft());
+    const image = window.sketchDraft.image();
+    if (text === lastDraft && image === lastImage) return;
+    draftBusy = true;
+    try {
+      const body = { draft: JSON.parse(text) };
+      if (image !== lastImage) body.image = { src: image ? await window.sketchDraft.shrink() : '' };
+      await api('/api/draft', 'POST', body);
+      lastDraft = text;
+      lastImage = image;
+    } catch (err) {
+      console.error('자동 저장 실패:', err.message);
+    } finally {
+      draftBusy = false;
+    }
+  }
+
+  async function startDraft() {
+    while (!(window.fianceApp && window.fianceApp.ready)) await new Promise(r => setTimeout(r, 100));
+    let saved;
+    try {
+      saved = await api('/api/draft');
+    } catch (err) {
+      toast('저장된 작업을 불러오지 못했습니다. 새로고침해주세요.');
+      return;
+    }
+    const d = saved.draft;
+    try {
+      if (Array.isArray(d.items) && d.items.length) window.fianceApp.restoreItems(d.items, d.activeItemIndex);
+      if (d.formula) window.formulaDraft.set(d.formula);
+      const image = saved.image.src || '';
+      if (d.sketch && (d.sketch.items.length || image)) window.sketchDraft.set(d.sketch, image);
+      Object.keys(d.fields || {}).forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.value = d.fields[id];
+      });
+      window.state.sketchPlan = d.sketchPlan || null;
+      if (d.editingQuoteId) {
+        const res = await fetch('/api/quotes/' + d.editingQuoteId);
+        const json = await res.json();
+        if (json.success) {
+          window.state.editingQuoteId = d.editingQuoteId;
+          window.fianceApp.showLinked(json.quote);
+        }
+      }
+      if (d.view && d.view !== 'studio') window.switchView(d.view);
+    } catch (err) {
+      console.error('작업 복원 실패:', err);
+      toast('저장된 작업을 불러오지 못했습니다. 새로고침해주세요.');
+      return;
+    }
+    lastDraft = JSON.stringify(collectDraft());
+    lastImage = window.sketchDraft.image();
+    setInterval(saveDraft, 1500);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') saveDraft();
+    });
+  }
+
+  // 사업자 정보와 단가 설정은 값을 바꾸면 바로 저장
+  function autoSave(viewId, buttonId, match) {
+    let timer;
+    const queue = e => {
+      if (!e.target.closest(match)) return;
+      clearTimeout(timer);
+      timer = setTimeout(() => document.getElementById(buttonId).click(), 500);
+    };
+    const view = document.getElementById(viewId);
+    view.addEventListener('change', queue);
+    view.addEventListener('click', e => {
+      if (e.target.closest('.f-del, #btn-add-fixed-item')) {
+        clearTimeout(timer);
+        timer = setTimeout(() => document.getElementById(buttonId).click(), 500);
+      }
+    });
+  }
+
+  document.addEventListener('DOMContentLoaded', () => {
+    autoSave('view-company', 'btn-save-biz-info', '[id^="biz-"]');
+    autoSave('view-settings', 'btn-save-settings', 'input');
+    startDraft();
+  });
 })();
