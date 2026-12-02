@@ -132,6 +132,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       bindFieldFormEvents();
       syncFieldFormFromState();
       setupHouseAuthorityControls();
+      window.fianceApp.ready = true;
     } catch (err) {
       console.error('Initial load error:', err);
       showToast('서버 데이터 로딩 중 오류가 발생했습니다.');
@@ -798,6 +799,19 @@ document.addEventListener('DOMContentLoaded', async () => {
       syncFormInputsFromSpec();
       syncVisualEngines();
       calculateQuote();
+    },
+    restoreItems(items, index) {
+      state.items = items.map(it => ({
+        ...it,
+        selectedDoor: doorCatalog.find(d => it.selectedDoor && d.id === it.selectedDoor.id) || it.selectedDoor || state.selectedDoor
+      }));
+      state.activeItemIndex = Math.min(index || 0, items.length - 1);
+      const cur = state.items[state.activeItemIndex];
+      state.spec = JSON.parse(JSON.stringify(cur.spec));
+      state.selectedDoor = cur.selectedDoor;
+      updateSelectedDoorCard();
+      this.refresh();
+      syncFieldFormFromState();
     },
     showLinked(q) {
       let bar = document.getElementById('linked-order-bar');
@@ -2104,13 +2118,13 @@ document.addEventListener('DOMContentLoaded', async () => {
     const sealBotEl = document.getElementById('biz-seal-bot');
 
     if (nameEl) nameEl.value = settings.companyName || '피앙세가구';
-    if (ownerEl) ownerEl.value = settings.companyOwner || '대표 홍길동';
-    if (biznoEl) biznoEl.value = settings.companyBizNo || '123-45-67890';
-    if (phoneEl) phoneEl.value = settings.companyPhone || '010-0000-0000';
-    if (addrEl) addrEl.value = settings.companyAddress || '경기도 남양주시 가구공단로 123';
-    if (bankEl) bankEl.value = settings.bankName || '국민은행';
-    if (acctEl) acctEl.value = settings.bankAccount || '123402-04-567890';
-    if (holderEl) holderEl.value = settings.bankHolder || '피앙세가구';
+    if (ownerEl) ownerEl.value = settings.companyOwner || '';
+    if (biznoEl) biznoEl.value = settings.companyBizNo || '';
+    if (phoneEl) phoneEl.value = settings.companyPhone || '';
+    if (addrEl) addrEl.value = settings.companyAddress || '';
+    if (bankEl) bankEl.value = settings.bankName || '';
+    if (acctEl) acctEl.value = settings.bankAccount || '';
+    if (holderEl) holderEl.value = settings.bankHolder || '';
     if (sealTopEl) sealTopEl.value = settings.sealTextTop || '피앙세';
     if (sealBotEl) sealBotEl.value = settings.sealTextBot || '가구인';
 
@@ -2176,13 +2190,13 @@ document.addEventListener('DOMContentLoaded', async () => {
       const updated = {
         ...settings,
         companyName: document.getElementById('biz-company-name').value.trim() || '피앙세가구',
-        companyOwner: document.getElementById('biz-company-owner').value.trim() || '대표 홍길동',
-        companyBizNo: document.getElementById('biz-company-bizno').value.trim() || '123-45-67890',
-        companyPhone: document.getElementById('biz-company-phone').value.trim() || '010-0000-0000',
-        companyAddress: document.getElementById('biz-company-address').value.trim() || '경기도 남양주시 가구공단로 123',
-        bankName: document.getElementById('biz-bank-name').value.trim() || '국민은행',
-        bankAccount: document.getElementById('biz-bank-account').value.trim() || '123402-04-567890',
-        bankHolder: document.getElementById('biz-bank-holder').value.trim() || '피앙세가구',
+        companyOwner: document.getElementById('biz-company-owner').value.trim(),
+        companyBizNo: document.getElementById('biz-company-bizno').value.trim(),
+        companyPhone: document.getElementById('biz-company-phone').value.trim(),
+        companyAddress: document.getElementById('biz-company-address').value.trim(),
+        bankName: document.getElementById('biz-bank-name').value.trim(),
+        bankAccount: document.getElementById('biz-bank-account').value.trim(),
+        bankHolder: document.getElementById('biz-bank-holder').value.trim(),
         sealTextTop: document.getElementById('biz-seal-top').value.trim() || '피앙세',
         sealTextBot: document.getElementById('biz-seal-bot').value.trim() || '가구인'
       };
