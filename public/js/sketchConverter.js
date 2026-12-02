@@ -195,7 +195,7 @@
           zoomLevel = 1;
           rotationDeg = 0;
           renderSketchWorkspace();
-          if (window.showToast) window.showToast(`📋 '${SKETCH_PRESETS[pKey].name}' 스케치를 불러왔습니다.`);
+          if (window.showToast) window.showToast(`'${SKETCH_PRESETS[pKey].name}' 스케치를 불러왔습니다.`);
         }
       };
     });
@@ -267,9 +267,9 @@
     const roomD = document.getElementById('sketch-room-d');
     const roomH = document.getElementById('sketch-room-h');
 
-    if (roomW) roomW.onchange = (e) => { currentSketch.room.width = parseInt(e.target.value) || 4000; };
-    if (roomD) roomD.onchange = (e) => { currentSketch.room.depth = parseInt(e.target.value) || 3000; };
-    if (roomH) roomH.onchange = (e) => { currentSketch.room.ceilingHeight = parseInt(e.target.value) || 2400; };
+    if (roomW) roomW.onchange = (e) => { currentSketch.room.width = parseInt(e.target.value) || 4000; drawPlans(); };
+    if (roomD) roomD.onchange = (e) => { currentSketch.room.depth = parseInt(e.target.value) || 3000; drawPlans(); };
+    if (roomH) roomH.onchange = (e) => { currentSketch.room.ceilingHeight = parseInt(e.target.value) || 2400; drawPlans(); };
 
     // 7. 가구 추가 버튼
     const btnAddItem = document.getElementById('btn-sketch-add-item');
@@ -277,7 +277,11 @@
       btnAddItem.onclick = () => {
         const newItem = {
           id: 'sk_custom_' + Date.now(),
-          name: '새 맞춤 수납장',
+          name: '새 품목',
+          layout: 'I',
+          x: null,
+          y: null,
+          rot: 0,
           category: 'storage',
           type: 'storage_unit',
           w: 900,
@@ -296,10 +300,19 @@
 
     // 8. 핵심 연동 버튼들 (2D 평면/입면도, 3D 스튜디오, 공장 산출식, 자유 드로잉)
     const btnApply2D = document.getElementById('btn-sketch-apply-2d');
-    if (btnApply2D) btnApply2D.onclick = applyTo2DPlanAndElevation;
-
-    const btnApplyCad = document.getElementById('btn-sketch-apply-cad');
-    if (btnApplyCad) btnApplyCad.onclick = applyToManualCadDrawing;
+    if (btnApply2D) btnApply2D.onclick = () => {
+      if (!currentSketch.items.length || !syncSketchToStateItems()) return;
+      window.switchView('studio');
+      setTimeout(() => document.querySelector('[data-viewmode="2d"]').click(), 150);
+    };
+    const btnGenerate = document.getElementById('btn-sketch-generate');
+    if (btnGenerate) btnGenerate.onclick = generateAll;
+    const btnSaveOrder = document.getElementById('btn-sketch-save-order');
+    if (btnSaveOrder) btnSaveOrder.onclick = () => {
+      if (!currentSketch.items.length || !syncSketchToStateItems()) return;
+      window.switchView('studio');
+      document.getElementById('btn-open-submit').click();
+    };
 
     const btnApply3D = document.getElementById('btn-sketch-apply-3d');
     if (btnApply3D) btnApply3D.onclick = applyTo3DStudio;
@@ -345,10 +358,6 @@
           return;
         }
         try {
-          try {
-            localStorage.setItem('fiance_ai_config', JSON.stringify({ provider, apiKey }));
-          } catch (lsErr) {}
-
           const res = await fetch('/api/sketch/ai-config', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -359,7 +368,7 @@
             document.getElementById('sketch-ai-apikey').value = '';
             document.getElementById('sketch-ai-config-panel').style.display = 'none';
             await checkAiConfigStatus();
-            if (window.showToast) window.showToast('✅ AI 비전 인식 키가 저장되었습니다! 도면을 분석합니다.');
+            if (window.showToast) window.showToast('AI 비전 인식 키가 저장되었습니다! 도면을 분석합니다.');
             if (currentSketch.imageSrc) {
               await analyzeCurrentImageWithAI();
             }
@@ -373,14 +382,12 @@
 
   function getLocalAiConfig() {
     try {
-      const raw = localStorage.getItem('fiance_ai_config');
-      return raw ? JSON.parse(raw) : null;
-    } catch (e) {
-      return null;
-    }
+      localStorage.removeItem('fiance_ai_config');
+    } catch (e) {}
+    return null;
   }
 
-  async function checkAiConfigStatus() {
+    async function checkAiConfigStatus() {
     try {
       let res = await fetch('/api/sketch/ai-config');
       let data = await res.json();
@@ -401,11 +408,11 @@
       const statusBtn = document.getElementById('btn-toggle-ai-config');
       if (statusBtn && data.success) {
         if (data.hasKey) {
-          statusBtn.innerHTML = `🟢 AI 비전 인식 연결됨 (${data.provider === 'openai' ? 'GPT-4o' : 'Gemini'}) · 설정`;
+          statusBtn.innerHTML = `AI 비전 인식 연결됨 (${data.provider === 'openai' ? 'GPT-4o' : 'Gemini'}) · 설정`;
           statusBtn.style.borderColor = '#10B981';
           statusBtn.style.color = '#047857';
         } else {
-          statusBtn.innerHTML = `🔑 AI 비전 키 설정 (손글씨·치수 자동 인식 활성화)`;
+          statusBtn.innerHTML = `AI 비전 키 설정 (손글씨·치수 자동 인식 활성화)`;
           statusBtn.style.borderColor = '#F59E0B';
           statusBtn.style.color = '#B45309';
         }
@@ -420,18 +427,21 @@
    */
   async function toBase64DataUrl(src) {
     if (!src) return null;
-    if (src.startsWith('data:image/')) return src;
-    const resp = await fetch(src);
-    const blob = await resp.blob();
-    return new Promise((resolve, reject) => {
-      const r = new FileReader();
-      r.onload = () => resolve(r.result);
-      r.onerror = reject;
-      r.readAsDataURL(blob);
-    });
+    const img = new Image();
+    img.src = src;
+    await img.decode();
+    const scale = Math.min(1, 2200 / Math.max(img.naturalWidth, img.naturalHeight));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(img.naturalWidth * scale);
+    canvas.height = Math.round(img.naturalHeight * scale);
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL('image/jpeg', 0.9);
   }
 
-  async function analyzeCurrentImageWithAI() {
+    async function analyzeCurrentImageWithAI() {
     if (!currentSketch.imageSrc) {
       alert('먼저 분석할 스케치 사진을 업로드해주세요.');
       return;
@@ -467,12 +477,13 @@
         currentSketch.room = data.analysis.room || currentSketch.room;
         currentSketch.items = data.analysis.items || [];
         renderSketchWorkspace();
+        hideResult();
         if (badge) {
-          badge.innerHTML = `✅ <strong>AI 정밀 판독 완료 (${data.provider === 'openai' ? 'GPT-4o' : 'Gemini Vision'})</strong>: ${data.analysis.summary || (currentSketch.items.length + '개 가구/구역 인식')}`;
+          badge.innerHTML = `<strong>AI 정밀 판독 완료 (${data.provider === 'openai' ? 'GPT-4o' : 'Gemini Vision'})</strong>: ${data.analysis.summary || (currentSketch.items.length + '개 가구/구역 인식')}`;
           badge.style.color = '#059669';
         }
         if (window.showToast) {
-          window.showToast(`🤖 AI가 스케치에서 ${currentSketch.items.length}개 가구와 치수를 자동으로 읽어냈습니다!`);
+          window.showToast(`AI가 스케치에서 ${currentSketch.items.length}개 가구와 치수를 자동으로 읽어냈습니다!`);
         }
       } else {
         if (data.needApiKey || (data.message && data.message.includes('API key'))) {
@@ -480,7 +491,7 @@
           if (panel) panel.style.display = 'block';
         }
         if (badge) {
-          badge.innerHTML = `⚠️ ${data.message || 'AI 판독 실패 — 아래 표에서 직접 치수를 수정하거나 AI 키를 확인해주세요.'}`;
+          badge.innerHTML = `${data.message || 'AI 판독 실패 — 아래 표에서 직접 치수를 수정하거나 AI 키를 확인해주세요.'}`;
           badge.style.color = '#DC2626';
         }
         if (window.showToast) window.showToast(data.message || 'AI 판독 실패');
@@ -488,13 +499,13 @@
     } catch (err) {
       console.error('AI analyze error:', err);
       if (badge) {
-        badge.innerHTML = `⚠️ AI 판독 중 통신 오류가 발생했습니다. (${err.message})`;
+        badge.innerHTML = `AI 판독 중 통신 오류가 발생했습니다. (${err.message})`;
         badge.style.color = '#DC2626';
       }
     } finally {
       if (btnReanalyze) {
         btnReanalyze.disabled = false;
-        btnReanalyze.innerText = '🤖 AI로 도면 다시 판독';
+        btnReanalyze.innerText = 'AI로 도면 다시 판독';
       }
     }
   }
@@ -535,7 +546,7 @@
       if (!currentSketch.imageSrc && currentSketch.items.length === 0) {
         badge.innerText = '';
       } else {
-        badge.innerText = `✅ ${currentSketch.imageName || '도면'} (${currentSketch.items.length}개 인식)`;
+        badge.innerText = `${currentSketch.imageName || '도면'} (${currentSketch.items.length}개 인식)`;
       }
     }
 
@@ -596,7 +607,7 @@
       pin.innerHTML = `
         <div class="sketch-pin-tag" style="background:${item.color || '#3B82F6'};">
           <span style="font-weight:800; font-size:11px;">#${idx + 1}</span>
-          <span style="font-size:11px; white-space:nowrap;">${item.name} (${item.w}×${item.d})</span>
+          <span style="font-size:11px; white-space:nowrap;">${esc(item.name)} (${item.w}×${item.d})</span>
         </div>
       `;
 
@@ -623,295 +634,177 @@
   /**
    * 인식된 가구 품목 테이블 렌더링
    */
-  function renderItemsTable() {
-    const tbody = document.getElementById('sketch-items-tbody');
-    if (!tbody) return;
-    tbody.innerHTML = '';
+  const CATEGORY_LABELS = {
+    sink: '씽크대', tall: '냉장고장·키큰장', wardrobe: '붙박이장', shoe_cabinet: '신발장', island: '아일랜드',
+    drawers: '서랍장', storage: '수납장', bathroom: '욕실 구역', partition: '자바라·가벽'
+  };
 
+  function esc(v) {
+    return String(v === undefined || v === null ? '' : v).replace(/[&<>"']/g, ch => '&#' + ch.charCodeAt(0) + ';');
+  }
+
+  function renderItemsTable() {
+    const box = document.getElementById('sketch-items-list');
+    if (!box) return;
+    box.innerHTML = '';
     if (currentSketch.items.length === 0) {
-      tbody.innerHTML = `
-        <tr>
-          <td colspan="8" style="text-align:center; padding:24px; color:var(--text-tertiary);">
-            사진을 업로드하거나 [+ 품목 추가] 버튼을 눌러주세요.
-          </td>
-        </tr>
-      `;
+      box.innerHTML = '<div class="sketch-empty">품목 없음</div>';
       return;
     }
+    const options = (map, cur) => Object.keys(map).map(k => `<option value="${k}" ${String(cur) === k ? 'selected' : ''}>${map[k]}</option>`).join('');
+    const num = (label, key, val) => `<label>${label}<input type="number" data-k="${key}" class="form-control" value="${esc(val)}" step="10"></label>`;
 
     currentSketch.items.forEach((item, idx) => {
-      const tr = document.createElement('tr');
-      tr.className = 'sketch-item-row';
-      tr.id = `tr-item-${item.id}`;
-
-      // 카테고리 뱃지
-      let catBadge = `<span class="badge" style="background:#F1F5F9; color:#475569;">기타</span>`;
-      if (item.category === 'sink') catBadge = `<span class="badge" style="background:#FEE2E2; color:#991B1B;">🍽️ 씽크대</span>`;
-      else if (item.category === 'tall') catBadge = `<span class="badge" style="background:#DCFCE7; color:#166534;">🧊 냉장고/키큰</span>`;
-      else if (item.category === 'bathroom') catBadge = `<span class="badge" style="background:#E0F2FE; color:#075985;">🚿 욕실/화장실</span>`;
-      else if (item.category === 'partition') catBadge = `<span class="badge" style="background:#FEF3C7; color:#92400E;">🚪 자바라/가벽</span>`;
-      else if (item.category === 'wardrobe') catBadge = `<span class="badge" style="background:#E0E7FF; color:#3730A3;">👔 붙박이장</span>`;
-      else if (item.category === 'shoe_cabinet') catBadge = `<span class="badge" style="background:#FEF9C3; color:#854D0E;">👞 신발장</span>`;
-
-      tr.innerHTML = `
-        <td style="text-align:center; font-weight:700; color:var(--text-secondary); width:40px;">${idx + 1}</td>
-        <td style="width:110px;">${catBadge}</td>
-        <td>
-          <input type="text" class="form-control form-control-sm item-name-input" value="${item.name}" style="font-size:12px; font-weight:600;">
-        </td>
-        <td style="width:90px;">
-          <div style="display:flex; align-items:center; gap:2px;">
-            <input type="number" class="form-control form-control-sm item-w-input" value="${item.w}" step="10" style="font-size:12px; font-weight:700; text-align:right;">
-            <span style="font-size:11px; color:var(--text-tertiary);">mm</span>
-          </div>
-        </td>
-        <td style="width:90px;">
-          <div style="display:flex; align-items:center; gap:2px;">
-            <input type="number" class="form-control form-control-sm item-d-input" value="${item.d}" step="10" style="font-size:12px; text-align:right;">
-            <span style="font-size:11px; color:var(--text-tertiary);">mm</span>
-          </div>
-        </td>
-        <td style="width:90px;">
-          <div style="display:flex; align-items:center; gap:2px;">
-            <input type="number" class="form-control form-control-sm item-h-input" value="${item.h || 860}" step="10" style="font-size:12px; text-align:right;">
-            <span style="font-size:11px; color:var(--text-tertiary);">mm</span>
-          </div>
-        </td>
-        <td>
-          <input type="text" class="form-control form-control-sm item-notes-input" value="${item.notes || ''}" placeholder="메모 및 특이사항" style="font-size:11.5px; color:var(--text-secondary);">
-        </td>
-        <td style="text-align:center; width:50px;">
-          <button type="button" class="btn-outline btn-sm btn-del-row" style="padding:2px 6px; color:#EF4444; border-color:#FCA5A5;" title="품목 삭제">🗑️</button>
-        </td>
-      `;
-
-      // 인라인 입력 바인딩
-      const inpName = tr.querySelector('.item-name-input');
-      const inpW = tr.querySelector('.item-w-input');
-      const inpD = tr.querySelector('.item-d-input');
-      const inpH = tr.querySelector('.item-h-input');
-      const inpNotes = tr.querySelector('.item-notes-input');
-      const btnDel = tr.querySelector('.btn-del-row');
-
-      inpName.onchange = (e) => { item.name = e.target.value; renderOverlayPins(); };
-      inpW.onchange = (e) => { item.w = parseInt(e.target.value) || 0; renderOverlayPins(); };
-      inpD.onchange = (e) => { item.d = parseInt(e.target.value) || 0; renderOverlayPins(); };
-      inpH.onchange = (e) => { item.h = parseInt(e.target.value) || 0; };
-      inpNotes.onchange = (e) => { item.notes = e.target.value; };
-
-      btnDel.onclick = () => {
+      const row = document.createElement('div');
+      row.className = 'sketch-item-row' + (item.uncertain ? ' needs-check' : '');
+      row.id = `tr-item-${item.id}`;
+      row.innerHTML = `
+        <div class="sketch-item-head">
+          <strong>${idx + 1}</strong>
+          <select data-k="category" class="form-control">${options(CATEGORY_LABELS, item.category)}</select>
+          <input type="text" data-k="name" class="form-control" value="${esc(item.name)}" aria-label="품목명">
+          <button type="button" class="btn-outline btn-sm btn-del-row">삭제</button>
+        </div>
+        <div class="sketch-item-grid">
+          ${num('가로', 'w', item.w)}${num('깊이', 'd', item.d)}${num('높이', 'h', item.h)}
+          <label>형태<select data-k="layout" class="form-control">${options({ I: '일자', L: 'ㄱ자', U: 'ㄷ자' }, item.layout || 'I')}</select></label>
+          ${num('꺾인 길이', 'sideLength', item.sideLength || 0)}
+          ${num('왼쪽에서', 'x', item.x)}${num('위에서', 'y', item.y)}
+          <label>벽면<select data-k="rot" class="form-control">${options({ 0: '위쪽 벽', 90: '왼쪽 벽', 180: '아래쪽 벽', 270: '오른쪽 벽' }, item.rot || 0)}</select></label>
+        </div>
+        <input type="text" data-k="notes" class="form-control" value="${esc(item.notes)}" placeholder="메모" aria-label="메모">
+        ${item.uncertain ? '<button type="button" class="btn-outline btn-sm btn-checked">치수 확인 완료</button>' : ''}`;
+      row.querySelectorAll('[data-k]').forEach(el => {
+        el.onchange = () => {
+          const key = el.dataset.k;
+          if (['w', 'd', 'h', 'sideLength', 'rot'].includes(key)) item[key] = Math.max(0, parseInt(el.value, 10) || 0);
+          else if (key === 'x' || key === 'y') item[key] = el.value === '' ? null : parseInt(el.value, 10);
+          else item[key] = el.value;
+          renderOverlayPins();
+          drawPlans();
+        };
+      });
+      row.querySelector('.btn-del-row').onclick = () => {
         currentSketch.items.splice(idx, 1);
         renderItemsTable();
         renderOverlayPins();
+        drawPlans();
       };
-
-      tbody.appendChild(tr);
+      const checked = row.querySelector('.btn-checked');
+      if (checked) {
+        checked.onclick = () => {
+          item.uncertain = false;
+          renderItemsTable();
+        };
+      }
+      box.appendChild(row);
     });
   }
 
-  // =========================================================================
+  function hideResult() {
+    const box = document.getElementById('sketch-result');
+    if (box) box.style.display = 'none';
+  }
+
+  function drawPlans() {
+    const box = document.getElementById('sketch-result');
+    if (!box || box.style.display === 'none' || !window.SketchPlan) return;
+    document.getElementById('sketch-plan-svg').innerHTML = window.SketchPlan.plan(currentSketch.room, currentSketch.items);
+    document.getElementById('sketch-elev-svg').innerHTML = window.SketchPlan.elevations(currentSketch.items);
+    document.getElementById('sketch-3d-img').style.opacity = 0.35;
+    document.getElementById('sketch-3d-stale').style.display = 'block';
+  }
+
+  async function generateAll() {
+    if (!currentSketch.items.length) return alert('품목이 없습니다.');
+    if (currentSketch.items.some(i => !i.w || !i.d || !i.h)) return alert('가로·깊이·높이가 비어 있는 품목이 있습니다.');
+    const doubt = currentSketch.items.filter(i => i.uncertain).length;
+    if (doubt && !confirm(`확인이 필요한 품목이 ${doubt}개 있습니다. 이대로 만들까요?`)) return;
+    const btn = document.getElementById('btn-sketch-generate');
+    btn.disabled = true;
+    try {
+      if (!syncSketchToStateItems()) return alert('도면 화면을 불러오지 못했습니다.');
+      document.getElementById('sketch-result').style.display = 'block';
+      drawPlans();
+      const image = await window.fianceApp.captureHouse();
+      const img = document.getElementById('sketch-3d-img');
+      img.src = image;
+      img.style.opacity = 1;
+      document.getElementById('sketch-3d-stale').style.display = 'none';
+      document.getElementById('sketch-result').scrollIntoView({ behavior: 'smooth' });
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  window.restoreSketch = plan => {
+    currentSketch.room = { ...currentSketch.room, ...plan.room };
+    currentSketch.items = JSON.parse(JSON.stringify(plan.items || []));
+    currentSketch.imageSrc = '';
+    currentSketch.imageName = '저장된 스케치';
+    if (document.getElementById('sketch-items-list')) {
+      hideResult();
+      renderSketchWorkspace();
+    }
+  };
+
+    // =========================================================================
   // 핵심 연동 액션 (2D 드로잉, 3D 스튜디오, 공장 산출식)
   // =========================================================================
 
   /**
    * 0. 스케치 데이터를 state.items 및 통합 스펙으로 동기화
    */
-  function syncSketchToStateItems(combineTallIntoKitchen = false) {
-    if (!window.state) return false;
-    window.state.items = [];
+  function syncSketchToStateItems() {
+    if (!window.state || !window.fianceApp) return false;
+    const st = window.state;
+    const room = currentSketch.room;
+    const base = st.spec;
+    const catMap = { tall: 'tall_cabinet' };
+    const layoutMap = { I: 'straight', L: 'l_left', U: 'u_shape' };
+    const placed = window.SketchPlan.place(room, currentSketch.items);
 
-    const tallItem = currentSketch.items.find(i => i.category === 'tall');
-    const sinkItem = currentSketch.items.find(i => i.category === 'sink');
-
-    currentSketch.items.forEach((it, idx) => {
-      const cat = it.category;
-      let orderCat = 'storage';
-
-      if (cat === 'sink') orderCat = 'sink';
-      else if (cat === 'tall') orderCat = 'tall_cabinet';
-      else if (cat === 'wardrobe') orderCat = 'wardrobe';
-      else if (cat === 'shoe_cabinet') orderCat = 'shoe_cabinet';
-      else if (cat === 'bathroom') orderCat = 'bathroom';
-      else if (cat === 'partition') orderCat = 'partition';
-
-      let w = Math.max(400, it.w || 1700);
-      const d = Math.max(300, it.d || 600);
-      const h = it.h || 860;
-      const ceilH = currentSketch.room.ceilingHeight || 2460;
-
-      let tallCabinet = 'none';
-      let tallCabinetWidth = w;
-      let tallCabinetType = 'appliance';
-      let counterW = w;
-
-      // 2D 평면/입면 통합 도면 생성 시 냉장고장 + 씽크대를 한 도면에 나란히 결합
-      if (combineTallIntoKitchen && orderCat === 'sink' && tallItem) {
-        tallCabinet = 'left';
-        tallCabinetWidth = Math.max(400, tallItem.w || 1965);
-        tallCabinetType = 'fridge';
-        counterW = w;
-        w = tallCabinetWidth + counterW;
-      }
-
-      const sinkBay = Math.round(counterW * 0.50);
-      const prepBay = Math.round(counterW * 0.22);
-      const cookBay = Math.max(300, counterW - sinkBay - prepBay);
-
-      window.state.items.push({
+    st.items = currentSketch.items.map((it, idx) => {
+      const category = catMap[it.category] || it.category;
+      const isSink = category === 'sink';
+      const layoutType = isSink ? (layoutMap[it.layout] || 'straight') : 'straight';
+      const sinkBay = Math.round(it.w * 0.37);
+      const cookBay = Math.round(it.w * 0.33);
+      const p = placed[idx];
+      return {
         id: 'item_sk_' + idx + '_' + Date.now(),
         name: it.name,
-        category: orderCat,
+        category,
+        selectedDoor: st.selectedDoor,
+        pricing: {},
         spec: {
-          category: orderCat,
-          layoutType: 'straight',
-          sideLength: 1800,
+          ...base,
+          category,
+          layoutType,
+          sideLength: it.sideLength || 1800,
           wingHasUpper: false,
-          totalWidth: w,
-          ceilingHeight: ceilH,
-          lowerHeight: (orderCat === 'sink') ? h : 860,
-          lowerDepth: d,
+          totalWidth: it.w,
+          ceilingHeight: isSink || ['drawers', 'island', 'tv_console'].includes(category) ? room.ceilingHeight : it.h,
+          lowerHeight: it.h,
+          lowerDepth: it.d,
+          wardrobeDepth: it.d,
+          islandDepth: it.d,
           sinkBayWidth: sinkBay,
-          prepBayWidth: prepBay,
           cooktopBayWidth: cookBay,
-          tallCabinet,
-          tallCabinetWidth,
-          tallCabinetType,
-          wardrobeDepth: d,
-          islandDepth: d,
-          upperHeight: 700,
-          upperDepth: 350,
-          midwayHeight: 650,
-          hasUpperCabinets: (orderCat === 'sink'),
-          doorColor: '#fcfcfc',
-          doorStyle: 'flat',
-          countertopType: 'white_marble',
-          countertopLabel: '',
-          handleType: 'j_channel',
-          handleColor: 'matte_black',
-          wallDesign: 'warm_greige',
-          tileDesign: 'white_subway',
-          floorDesign: 'natural_oak',
-          underlightTemp: 'warm',
-          hoodType: 'hidden',
-          cooktopType: 'black_ind',
-          faucetType: 'gooseneck',
-          sinkFaucetCombo: 'square_gooseneck',
-          hardwareCombo: 'damper_3ball',
-          showDimensions: true
+          prepBayWidth: it.w - sinkBay - cookBay,
+          tallCabinet: 'none',
+          tallCabinetWidth: category === 'tall_cabinet' ? it.w : 600,
+          hasUpperCabinets: isSink,
+          floorPos: { x: p.x, y: p.y, rot: p.rot, w: it.w, d: it.d, roomW: room.width, roomD: room.depth }
         }
-      });
+      };
     });
-
-    // 주방 씽크대 항목을 기본 활성 항목으로 선택 (2D 평면·입면도 표시용)
-    const sinkIdx = window.state.items.findIndex(i => i.category === 'sink');
-    window.state.activeItemIndex = sinkIdx >= 0 ? sinkIdx : 0;
-    if (window.state.items[window.state.activeItemIndex]) {
-      window.state.spec = window.state.items[window.state.activeItemIndex].spec;
-    }
-
-    if (typeof window.renderOrderItemsBar === 'function') window.renderOrderItemsBar();
-    if (typeof window.syncFormInputsFromSpec === 'function') window.syncFormInputsFromSpec();
-    if (typeof window.calculateQuote === 'function') window.calculateQuote();
+    const sinkIdx = st.items.findIndex(i => i.category === 'sink');
+    st.activeItemIndex = sinkIdx >= 0 ? sinkIdx : 0;
+    st.spec = JSON.parse(JSON.stringify(st.items[st.activeItemIndex].spec));
+    st.sketchPlan = JSON.parse(JSON.stringify({ room, items: currentSketch.items }));
+    window.fianceApp.refresh();
     return true;
-  }
-
-  /**
-   * 1. [2D 평면·입면 통합 도면 생성] (PLAN + ELEV)
-   */
-  function applyTo2DPlanAndElevation() {
-    if (!currentSketch.items || currentSketch.items.length === 0) {
-      alert('도면으로 변환할 가구 품목이 없습니다.');
-      return;
-    }
-
-    if (!syncSketchToStateItems(true)) {
-      alert('도면 상태 시스템을 찾을 수 없습니다.');
-      return;
-    }
-
-    if (typeof window.switchView === 'function') {
-      window.switchView('studio');
-      setTimeout(() => {
-        const btn2d = document.querySelector('[data-viewmode="2d"]');
-        if (btn2d) btn2d.click();
-
-        if (window.showToast) {
-          window.showToast('📐 현장 스케치 치수 기반 KS 2D 평면도 + 입면도 통합 도면이 생성되었습니다!');
-        }
-      }, 150);
-    }
-  }
-
-  /**
-   * 1-B. [자유 드로잉(CAD) 탭으로 보내기]
-   */
-  function applyToManualCadDrawing() {
-    if (!currentSketch.items || currentSketch.items.length === 0) {
-      alert('도면으로 변환할 가구 품목이 없습니다.');
-      return;
-    }
-
-    if (typeof window.switchView !== 'function') {
-      alert('도면 뷰 전환 시스템을 찾을 수 없습니다.');
-      return;
-    }
-
-    window.switchView('drawing');
-
-    setTimeout(() => {
-      const container = document.getElementById('drawing-cad-container');
-      if (!container) return;
-
-      if (!window.drawingEngine && typeof window.DrawingCadEngine !== 'undefined') {
-        window.drawingEngine = new window.DrawingCadEngine(container);
-      }
-
-      const de = window.drawingEngine;
-      if (!de) return;
-
-      de.roomW = currentSketch.room.width || 5000;
-      de.roomD = currentSketch.room.depth || 4600;
-      de.items = [];
-      de.customWalls = [];
-
-      const startX = -de.roomW / 2 + 100;
-      const startY = -de.roomD / 2 + 100;
-      let curX = startX;
-
-      currentSketch.items.forEach(it => {
-        let type = 'prep_base';
-        let cat = 'sink';
-        let col = '#F8FAFC';
-
-        if (it.category === 'sink') { type = 'sink_base'; cat = 'sink'; col = '#FEE2E2'; }
-        else if (it.category === 'tall') { type = 'tall_pantry'; cat = 'sink'; col = '#DCFCE7'; }
-        else if (it.category === 'bathroom') { type = 'storage_unit'; cat = 'room'; col = '#E0F2FE'; }
-        else if (it.category === 'partition') { type = 'storage_unit'; cat = 'partition'; col = '#FEF3C7'; }
-        else if (it.category === 'wardrobe') { type = 'wardrobe'; cat = 'wardrobe'; col = '#E0E7FF'; }
-        else if (it.category === 'shoe_cabinet') { type = 'shoe_rack'; cat = 'shoe_cabinet'; col = '#FEF9C3'; }
-
-        de.addItem({
-          type,
-          name: it.name,
-          category: cat,
-          w: it.w,
-          d: it.d,
-          x: curX + it.w / 2,
-          y: startY + it.d / 2,
-          rot: 0,
-          color: col
-        });
-
-        curX += it.w + 120;
-      });
-
-      de.fitToScreen();
-      de.render();
-
-      if (window.showToast) {
-        window.showToast(`✏️ 현장 스케치의 ${currentSketch.items.length}개 품목이 자유 드로잉 탭에 배치되었습니다.`);
-      }
-    }, 150);
   }
 
   /**
@@ -923,7 +816,7 @@
       return;
     }
 
-    if (!syncSketchToStateItems(false)) {
+    if (!syncSketchToStateItems()) {
       alert('3D 스튜디오 상태를 찾을 수 없습니다.');
       return;
     }
@@ -936,7 +829,7 @@
         if (fullHouseBtn) fullHouseBtn.click();
 
         if (window.showToast) {
-          window.showToast(`🎉 현장 스케치의 ${currentSketch.items.length}개 가구가 3D 시뮬레이션으로 즉시 모델링되었습니다!`);
+          window.showToast(`현장 스케치의 ${currentSketch.items.length}개 가구가 3D 시뮬레이션으로 즉시 모델링되었습니다!`);
         }
       }, 150);
     }
@@ -966,21 +859,21 @@
     // 기본값 폴백 (스케치에 싱크대가 있으면 싱크대 세팅)
     const formulaPayload = {
       sinkShape: 'I',
-      sinkMainW: sinkW || 1700,
+      sinkMainW: sinkW,
       sinkSubW: 0,
       sinkSub2W: 0,
       hasUpper: true,
-      sinkEpCount: 4,
+      sinkEpCount: sinkW ? 4 : 0,
       moldingCount: 2,
       plinthCount: 1,
-      tallW: tallW || 1965,
-      tallEpCount: 2,
+      tallW: tallW,
+      tallEpCount: tallW ? 2 : 0,
       closetW: closetW || 0,
       closetInstallCostPerJa: 20000,
       closetIsSliding: false,
       closetSlidingExtraPerJa: 20000,
       shoeW: shoeW || 0,
-      hasCountertop: true,
+      hasCountertop: sinkW > 0,
       countertopPricePerM: 220000,
       doorPricePerPiece: 35000,
       rawBoardPrice: 50000,
@@ -995,7 +888,7 @@
           window.applyFormulaPreset(formulaPayload);
         }
         if (window.showToast) {
-          window.showToast('🏭 현장 스케치 치수가 공장 가구 산출식 및 2220×2440 원장 네스팅 엔진에 반영되었습니다!');
+          window.showToast('현장 스케치 치수가 공장 가구 산출식 및 2220×2440 원장 네스팅 엔진에 반영되었습니다!');
         }
       }, 150);
     }
@@ -1018,7 +911,7 @@
 
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(report).then(() => {
-        if (window.showToast) window.showToast('📋 실측 분석 리포트가 클립보드에 복사되었습니다!');
+        if (window.showToast) window.showToast('실측 분석 리포트가 클립보드에 복사되었습니다!');
       });
     } else {
       prompt('실측 분석 리포트를 복사하세요 (Ctrl+C):', report);
@@ -1037,17 +930,17 @@
       <div class="card" style="margin-bottom:14px; padding:14px 16px;">
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
           <div style="display:flex; align-items:center; gap:8px;">
-            <span style="font-size:18px;">📷</span>
+            
             <h2 style="font-size:15px; font-weight:800; color:var(--brand-dark); margin:0;">사진 도면 변환</h2>
             <span id="sketch-status-badge" style="font-size:11.5px; font-weight:600; color:var(--text-secondary); margin-left:6px;"></span>
           </div>
 
           <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
             <button type="button" class="btn-primary btn-sm" onclick="document.getElementById('sketch-file-input').click()" style="font-weight:700;">
-              📁 사진 업로드 / 촬영
+              사진 업로드 / 촬영
             </button>
             <button type="button" class="btn-outline btn-sm" id="btn-toggle-ai-config" style="font-weight:600;">
-              🔑 AI 키 설정
+              AI 키 설정
             </button>
             <button type="button" class="btn-outline btn-sm" id="btn-sketch-reset-all" style="color:#EF4444; border-color:#FCA5A5;">
               초기화
@@ -1092,7 +985,7 @@
           <!-- 이미지 스테이지 (드래그&드롭 + Ctrl+V 지원) -->
           <div class="sketch-image-stage" id="sketch-dropzone">
             <div id="sketch-empty-notice" style="display:none; flex-direction:column; align-items:center; justify-content:center; height:100%; color:var(--text-tertiary); cursor:pointer;">
-              <span style="font-size:32px; margin-bottom:6px;">📷</span>
+              
               <span style="font-size:12.5px; font-weight:600;">사진 클릭 업로드 · 드래그 · Ctrl+V</span>
             </div>
             <div id="sketch-img-wrapper" style="position:relative; display:inline-block; width:100%; max-width:100%;">
@@ -1132,38 +1025,21 @@
               </button>
             </div>
 
-            <div style="flex:1; overflow-x:auto;">
-              <table class="admin-table" style="font-size:12px; width:100%;">
-                <thead>
-                  <tr>
-                    <th style="width:34px; text-align:center;">#</th>
-                    <th style="width:100px;">구분</th>
-                    <th>품목명</th>
-                    <th style="width:85px; text-align:right;">가로(W)</th>
-                    <th style="width:85px; text-align:right;">깊이(D)</th>
-                    <th style="width:85px; text-align:right;">높이(H)</th>
-                    <th>메모</th>
-                    <th style="width:42px; text-align:center;">삭제</th>
-                  </tr>
-                </thead>
-                <tbody id="sketch-items-tbody"></tbody>
-              </table>
-            </div>
-
-            <!-- 하단 변환 버튼 -->
-            <div style="margin-top:14px; padding-top:12px; border-top:1px solid var(--border-color); display:grid; grid-template-columns:repeat(3, 1fr); gap:8px;">
-              <button type="button" class="btn-primary" id="btn-sketch-apply-2d" style="padding:11px 8px; font-size:13px; font-weight:800;">
-                📐 2D 평면·입면도
-              </button>
-              <button type="button" class="btn-primary" id="btn-sketch-apply-3d" style="background:#2563EB; border-color:#1D4ED8; padding:11px 8px; font-size:13px; font-weight:800;">
-                🏠 3D 모델링
-              </button>
-              <button type="button" class="btn-primary" id="btn-sketch-apply-formula" style="background:#0F172A; border-color:#020617; padding:11px 8px; font-size:13px; font-weight:800;">
-                📊 공장 산출식
-              </button>
-            </div>
+            <div id="sketch-items-list"></div>
+            <button type="button" class="btn-primary" id="btn-sketch-generate" style="margin-top:14px; padding:14px; font-size:15px; font-weight:800;">평면도 · 2D · 3D 한번에 만들기</button>
           </div>
 
+        </div>
+      </div>
+      <div id="sketch-result" style="display:none; margin-top:14px;">
+        <div class="card" style="padding:14px;"><div class="card-title">평면도</div><div id="sketch-plan-svg"></div></div>
+        <div class="card" style="padding:14px; margin-top:14px;"><div class="card-title">2D 정면도</div><div id="sketch-elev-svg"></div></div>
+        <div class="card" style="padding:14px; margin-top:14px;"><div class="card-title">3D</div><img id="sketch-3d-img" alt="3D 도면" style="width:100%; border-radius:8px;"><div id="sketch-3d-stale" style="display:none;">치수가 바뀌었습니다. 다시 만들기를 눌러 주세요.</div></div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:14px;">
+          <button type="button" class="btn-outline btn-sm" id="btn-sketch-apply-3d" style="width:auto;">3D 화면에서 보기</button>
+          <button type="button" class="btn-outline btn-sm" id="btn-sketch-apply-2d" style="width:auto;">2D 화면에서 보기</button>
+          <button type="button" class="btn-outline btn-sm" id="btn-sketch-apply-formula" style="width:auto;">공장 산출식으로</button>
+          <button type="button" class="btn-primary btn-sm" id="btn-sketch-save-order" style="width:auto;">고객 수주로 저장</button>
         </div>
       </div>
     `;
@@ -1234,6 +1110,14 @@
         gap: 4px;
         border: 1px solid rgba(0,0,0,0.15);
       }
+      #sketch-items-list { display:flex; flex-direction:column; gap:10px; }
+      .sketch-item-row { border:1px solid var(--border); border-radius:8px; padding:10px; display:flex; flex-direction:column; gap:8px; }
+      .sketch-item-row.needs-check { border:2px solid #D97706; background:#FFFBEB; }
+      .sketch-item-head { display:grid; grid-template-columns:20px minmax(90px,130px) 1fr auto; gap:6px; align-items:center; }
+      .sketch-item-grid { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:6px; }
+      .sketch-item-grid label { font-size:11px; color:var(--text-secondary); min-width:0; }
+      .sketch-item-row .form-control { width:100%; min-width:0; font-size:12px; padding:6px; box-sizing:border-box; }
+      .sketch-empty { text-align:center; padding:24px; color:var(--text-tertiary); }
       .sketch-item-row.active-row {
         background: #FEF3C7 !important;
         outline: 2px solid #F59E0B;
