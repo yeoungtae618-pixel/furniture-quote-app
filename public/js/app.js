@@ -2477,6 +2477,10 @@ document.addEventListener('DOMContentLoaded', async () => {
     return `<span class="badge" style="background:#F3ECE3; color:#6E6157; font-size:11px; padding:3px 8px; border-radius:10px;">${status}</span>`;
   }
 
+  function escapeHtml(text) {
+    return String(text ?? '').replace(/[&<>"']/g, ch => `&#${ch.charCodeAt(0)};`);
+  }
+
   function renderDevRequestsList(requests) {
     const container = document.getElementById('dev-requests-list');
     if (!container) return;
