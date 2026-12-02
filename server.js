@@ -1,16 +1,181 @@
 const express = require('express');
-const cors = require('cors');
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
+const { Pool } = require('pg');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
 
-app.use(cors());
+// ===================================================
+// 관리자 로그인 (비밀번호는 Railway Variables의 ADMIN_PASSWORD에서만 읽음)
+// ===================================================
+const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
+const SESSION_MS = 30 * 24 * 60 * 60 * 1000;
+const MAX_LOGIN_FAILS = 5;
+const LOCK_MS = 15 * 60 * 1000;
+let loginFails = 0;
+let lockedUntil = 0;
+
+function hmac(text) {
+  return crypto.createHmac('sha256', SESSION_SECRET).update(String(text)).digest('hex');
+}
+
+function safeEqual(a, b) {
+  return crypto.timingSafeEqual(Buffer.from(hmac(a)), Buffer.from(hmac(b)));
+}
+
+function isAdmin(req) {
+  const match = /(?:^|;\s*)admin_session=(\d+)\.([a-f0-9]{64})/.exec(req.headers.cookie || '');
+  return !!match && Number(match[1]) > Date.now() && safeEqual(match[2], hmac('session:' + match[1]));
+}
+
+function loginPage(message) {
+  return '<!DOCTYPE html><html lang="ko"><head><meta charset="UTF-8">'
+    + '<meta name="viewport" content="width=device-width, initial-scale=1"><title>관리자 로그인</title></head>'
+    + '<body style="font-family:sans-serif;display:flex;justify-content:center;padding-top:20vh;background:#f5f5f4">'
+    + '<form method="post" action="/login" style="background:#fff;padding:32px;border-radius:12px;width:260px">'
+    + '<h1 style="font-size:20px;margin:0 0 16px">관리자 로그인</h1>'
+    + '<input type="password" name="password" inputmode="numeric" aria-label="비밀번호" placeholder="비밀번호" required autofocus style="width:100%;box-sizing:border-box;padding:12px;font-size:16px">'
+    + '<button style="width:100%;margin-top:12px;padding:12px;font-size:16px">로그인</button>'
+    + '<p style="color:#b91c1c;font-size:14px">' + message + '</p></form></body></html>';
+}
+
+app.post('/login', express.urlencoded({ extended: false, limit: '10kb' }), (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const expected = process.env.ADMIN_PASSWORD;
+  if (!expected) return res.status(503).send(loginPage('서버에 ADMIN_PASSWORD가 설정되지 않았습니다.'));
+  if (Date.now() < lockedUntil) return res.status(429).send(loginPage('여러 번 틀려 잠겼습니다. 15분 후 다시 시도해주세요.'));
+  if (!safeEqual((req.body && req.body.password) || '', expected)) {
+    loginFails += 1;
+    if (loginFails >= MAX_LOGIN_FAILS) {
+      loginFails = 0;
+      lockedUntil = Date.now() + LOCK_MS;
+    }
+    return res.status(401).send(loginPage('비밀번호가 맞지 않습니다.'));
+  }
+  loginFails = 0;
+  const expires = String(Date.now() + SESSION_MS);
+  res.cookie('admin_session', expires + '.' + hmac('session:' + expires), {
+    httpOnly: true, sameSite: 'lax', maxAge: SESSION_MS, secure: req.headers['x-forwarded-proto'] === 'https'
+  });
+  res.redirect(303, '/');
+});
+
+// 고객용 견적 조회와 서명만 공개, 나머지 API는 로그인 필요
+app.use('/api', (req, res, next) => {
+  const isPublic = (req.method === 'GET' && /^\/quotes\/[A-Za-z0-9-]+$/.test(req.path))
+    || (req.method === 'POST' && /^\/quotes\/[A-Za-z0-9-]+\/sign$/.test(req.path));
+  if (isPublic || isAdmin(req)) return next();
+  res.status(401).json({ success: false, message: '로그인이 필요합니다.' });
+});
+
+// DB 저장이 끝난 뒤에만 성공 응답
+app.use('/api', (req, res, next) => {
+  if (!pool || req.method === 'GET') return next();
+  const send = res.json.bind(res);
+  res.json = body => {
+    flushStore().then(() => send(body), err => {
+      console.error('DB save error:', err.message);
+      res.status(500);
+      send({ success: false, message: '저장에 실패했습니다. 다시 시도해주세요.' });
+    });
+    return res;
+  };
+  next();
+});
+
+app.get(['/', '/index.html'], (req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  if (isAdmin(req)) return next();
+  res.status(401).send(loginPage(''));
+});
+
 app.use(express.json({ limit: '15mb' }));
 app.use(express.urlencoded({ extended: true, limit: '15mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
+
+// ===================================================
+// 데이터 저장소: DATABASE_URL이 있으면 PostgreSQL, 없으면 로컬 JSON 파일
+// ===================================================
+const pool = process.env.DATABASE_URL
+  ? new Pool({ connectionString: process.env.DATABASE_URL, max: 3 })
+  : null;
+if (pool) pool.on('error', err => console.error('DB idle connection error:', err.message));
+const store = new Map();
+const dirtyKeys = new Set();
+let flushChain = Promise.resolve();
+
+function readSeed(filePath, defaultVal) {
+  try {
+    return JSON.parse(fs.readFileSync(filePath, 'utf-8'));
+  } catch (err) {
+    return structuredClone(defaultVal);
+  }
+}
+
+async function loadStore() {
+  if (!pool) return;
+  await pool.query('CREATE TABLE IF NOT EXISTS app_data (key TEXT PRIMARY KEY, value JSONB NOT NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT now())');
+  const { rows } = await pool.query('SELECT key, value FROM app_data');
+  rows.forEach(row => store.set(row.key, row.value));
+}
+
+async function saveDirty() {
+  for (const key of [...dirtyKeys]) {
+    dirtyKeys.delete(key);
+    try {
+      await pool.query(
+        'INSERT INTO app_data (key, value) VALUES ($1, $2::jsonb) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()',
+        [key, JSON.stringify(store.get(key))]
+      );
+    } catch (err) {
+      dirtyKeys.add(key);
+      throw err;
+    }
+  }
+}
+
+function flushStore() {
+  flushChain = flushChain.catch(() => {}).then(saveDirty);
+  return flushChain;
+}
+
+// JSON 파일 헬퍼
+function readJson(filePath, defaultVal) {
+  if (pool) {
+    const key = path.basename(filePath, '.json');
+    if (!store.has(key)) store.set(key, readSeed(filePath, defaultVal));
+    return structuredClone(store.get(key));
+  }
+  try {
+    if (!fs.existsSync(filePath)) {
+      fs.writeFileSync(filePath, JSON.stringify(defaultVal, null, 2), 'utf-8');
+      return defaultVal;
+    }
+    return JSON.parse(fs.readFileSync(filePath, 'utf-8'));
+  } catch (err) {
+    console.error('JSON read error:', filePath, err);
+    return defaultVal;
+  }
+}
+
+function writeJson(filePath, data) {
+  if (pool) {
+    const key = path.basename(filePath, '.json');
+    store.set(key, structuredClone(data));
+    dirtyKeys.add(key);
+    return true;
+  }
+  try {
+    fs.writeFileSync(filePath, JSON.stringify(data, null, 2), 'utf-8');
+    return true;
+  } catch (err) {
+    console.error('JSON write error:', filePath, err);
+    return false;
+  }
+}
 
 const DATA_DIR = path.join(__dirname, 'data');
 const QUOTES_FILE = path.join(DATA_DIR, 'quotes.json');
@@ -78,30 +243,6 @@ const DEFAULT_DOORS = [
   { id: 'dj-walnut-line', vendor: '대진/동화', style: 'flat', name: '대진 프리미엄 다크월넛', finish: '천연 질감 무늬목 래핑', colorHex: '#483526', sqmPrice: 59000 }
 ];
 
-// JSON 파일 헬퍼
-function readJson(filePath, defaultVal) {
-  try {
-    if (!fs.existsSync(filePath)) {
-      fs.writeFileSync(filePath, JSON.stringify(defaultVal, null, 2), 'utf-8');
-      return defaultVal;
-    }
-    return JSON.parse(fs.readFileSync(filePath, 'utf-8'));
-  } catch (err) {
-    console.error('JSON read error:', filePath, err);
-    return defaultVal;
-  }
-}
-
-function writeJson(filePath, data) {
-  try {
-    fs.writeFileSync(filePath, JSON.stringify(data, null, 2), 'utf-8');
-    return true;
-  } catch (err) {
-    console.error('JSON write error:', filePath, err);
-    return false;
-  }
-}
-
 // 초기 파일 보장
 readJson(QUOTES_FILE, []);
 readJson(SETTINGS_FILE, DEFAULT_SETTINGS);
@@ -119,6 +260,12 @@ function getLocalIpAddress() {
   return 'localhost';
 }
 
+// AI 키는 어떤 응답에도 포함하지 않음
+function publicSettings(settings) {
+  const { aiApiKey, ...rest } = settings;
+  return rest;
+}
+
 // --- API 엔드포인트 ---
 
 // 0. 서버 네트워크 정보
@@ -133,14 +280,15 @@ app.get('/api/server-info', (req, res) => {
 // 1. 설정 및 고정 단가표 조회/저장
 app.get('/api/settings', (req, res) => {
   const settings = { ...DEFAULT_SETTINGS, ...readJson(SETTINGS_FILE, DEFAULT_SETTINGS) };
-  res.json({ success: true, settings });
+  res.json({ success: true, settings: publicSettings(settings) });
 });
 
 app.post('/api/settings', (req, res) => {
   const current = readJson(SETTINGS_FILE, DEFAULT_SETTINGS);
-  const updated = { ...current, ...req.body };
+  const { aiApiKey, ...changes } = req.body;
+  const updated = { ...current, ...changes };
   writeJson(SETTINGS_FILE, updated);
-  res.json({ success: true, settings: updated });
+  res.json({ success: true, settings: publicSettings(updated) });
 });
 
 // 2. 기성 도어 카탈로그 조회/추가/수정/삭제
@@ -207,7 +355,7 @@ app.get('/api/quotes/:id', (req, res) => {
     return res.status(404).json({ success: false, message: '견적서를 찾을 수 없습니다.' });
   }
   const settings = { ...DEFAULT_SETTINGS, ...readJson(SETTINGS_FILE, DEFAULT_SETTINGS) };
-  res.json({ success: true, quote, settings });
+  res.json({ success: true, quote, settings: publicSettings(settings) });
 });
 
 // 5. 신규 견적 저장
@@ -368,14 +516,7 @@ const SKETCH_CAT_COLORS = {
 
 function getAiVisionConfig() {
   const settings = readJson(SETTINGS_FILE, DEFAULT_SETTINGS);
-  if (settings.aiApiKey && settings.aiApiKey.trim()) {
-    return {
-      hasKey: true,
-      provider: settings.aiProvider || 'gemini',
-      apiKey: settings.aiApiKey.trim(),
-      source: 'settings'
-    };
-  }
+  // 환경변수를 항상 우선 사용 (재배포해도 유지됨)
   if (process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY.trim()) {
     return {
       hasKey: true,
@@ -390,6 +531,14 @@ function getAiVisionConfig() {
       provider: 'openai',
       apiKey: process.env.OPENAI_API_KEY.trim(),
       source: 'env'
+    };
+  }
+  if (settings.aiApiKey && settings.aiApiKey.trim()) {
+    return {
+      hasKey: true,
+      provider: settings.aiProvider || 'gemini',
+      apiKey: settings.aiApiKey.trim(),
+      source: 'settings'
     };
   }
   return { hasKey: false, provider: 'gemini', apiKey: '', source: 'none' };
@@ -409,7 +558,8 @@ app.post('/api/sketch/ai-config', (req, res) => {
   const { provider, apiKey } = req.body;
   const settings = readJson(SETTINGS_FILE, DEFAULT_SETTINGS);
   if (provider) settings.aiProvider = provider === 'openai' ? 'openai' : 'gemini';
-  if (apiKey !== undefined) settings.aiApiKey = String(apiKey).trim();
+  // 환경변수로 고정된 경우 화면에서 덮어쓰지 않음
+  if (apiKey !== undefined && getAiVisionConfig().source !== 'env') settings.aiApiKey = String(apiKey).trim();
   writeJson(SETTINGS_FILE, settings);
   const cfg = getAiVisionConfig();
   res.json({
@@ -777,11 +927,14 @@ app.delete('/api/ledger', (req, res) => {
   res.json({ success: true, count: 0 });
 });
 
-app.listen(PORT, '0.0.0.0', () => {
+loadStore().then(() => app.listen(PORT, '0.0.0.0', () => {
   const localIp = getLocalIpAddress();
   console.log(`\n======================================================`);
   console.log(`✨ 피앙세가구 (프리미엄 맞춤 가구 설계 & 견적 포털)`);
   console.log(`💻 [PC 관리자 페이지]:    http://localhost:${PORT}`);
   console.log(`📱 [모바일 앱/현장 실측]: http://${localIp}:${PORT}`);
   console.log(`======================================================\n`);
+})).catch(err => {
+  console.error('DB load error:', err.message);
+  process.exit(1);
 });
