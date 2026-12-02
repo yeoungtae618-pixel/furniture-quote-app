@@ -822,9 +822,17 @@ function resetFormulaState() {
   }
 }
 
+let formulaReady = false;
+
 function initFormulaEngine() {
   const container = document.getElementById('view-formula');
   if (!container) return;
+  // 화면을 다시 열 때는 입력값을 유지하고 다시 그리기만 한다
+  if (formulaReady) {
+    updateFormulaSimulation();
+    return;
+  }
+  formulaReady = true;
 
   const bindInput = (id, key, parser = parseInt) => {
     const el = document.getElementById(id);
@@ -964,6 +972,17 @@ function initFormulaEngine() {
   applyFormulaPreset(FORMULA_PRESETS.preset34);
 }
 
+window.formulaDraft = {
+  get: () => (formulaReady ? { ...currentFormulaState } : null),
+  set(saved) {
+    initFormulaEngine();
+    applyFormulaPreset(saved);
+    currentFormulaState.countertopM = saved.countertopM;
+    currentFormulaState.doorCount = saved.doorCount;
+    updateFormulaSimulation();
+  }
+};
+
 /**
  * 프리셋 적용
  */
@@ -1024,31 +1043,29 @@ function syncFormulaFromCurrentStudio() {
   let closetIsSliding = false;
   let shoeW = 0;
   let sinkShape = 'I';
-  let sinkMainW = 2400;
+  let sinkMainW = 0;
   let sinkSubW = 0;
   let sinkSub2W = 0;
   let tallW = 0;
   let hasUpper = true;
 
   state.items.forEach(item => {
-    const cat = item.category || '';
-    const dims = item.dimensions || { width: 1000 };
-
-    if (cat === 'closet') {
-      closetW += (dims.width || 0);
-      if (item.closetDoorType === 'sliding' || item.doorType === 'sliding') {
-        closetIsSliding = true;
-      }
-    } else if (cat === 'shoe') {
-      shoeW += (dims.width || 0);
-    } else if (cat === 'tall') {
-      tallW += (dims.width || 0);
-    } else if (cat === 'kitchen' || !cat) {
-      sinkShape = (item.layout === 'L' || item.layout === 'U') ? item.layout : 'I';
-      sinkMainW = dims.totalWidth || dims.width || 2400;
-      sinkSubW = dims.subWidth || 0;
-      sinkSub2W = dims.subWidth2 || 0;
-      hasUpper = (dims.upperHeight || 700) > 0;
+    const spec = item.spec || {};
+    const cat = item.category || spec.category || 'sink';
+    const width = spec.totalWidth || 0;
+    if (cat === 'wardrobe') {
+      closetW += width;
+    } else if (cat === 'shoe_cabinet') {
+      shoeW += width;
+    } else if (cat === 'tall_cabinet') {
+      tallW += width;
+    } else if (cat === 'sink') {
+      const layout = spec.layoutType || 'straight';
+      sinkShape = layout.startsWith('u') ? 'U' : (layout.startsWith('l') ? 'L' : 'I');
+      sinkMainW += width;
+      sinkSubW = sinkShape === 'I' ? 0 : (spec.sideLength || 0);
+      sinkSub2W = sinkShape === 'U' ? (spec.sideLength || 0) : 0;
+      hasUpper = spec.hasUpperCabinets !== false;
     }
   });
 
@@ -1061,8 +1078,7 @@ function syncFormulaFromCurrentStudio() {
   currentFormulaState.closetIsSliding = closetIsSliding;
   currentFormulaState.shoeW = shoeW;
   currentFormulaState.tallW = tallW;
-  currentFormulaState.countertopM = null;
-  currentFormulaState.doorCount = null;
+  currentFormulaState.hasCountertop = sinkMainW > 0;
 
   applyFormulaPreset(currentFormulaState);
   if (typeof showToast === 'function') showToast('3D 도면의 가구 치수 및 슬라이딩 도어 설정을 산출식으로 가져왔습니다.');
