@@ -766,7 +766,7 @@ app.post('/api/sketch/analyze', async (req, res) => {
       parsed = JSON.parse(rawText);
     } else {
       // Gemini Vision (최신 gemini-3.8-flash 우선, 실패 시 사용 가능한 flash 모델 자동 조회)
-      let models = ['gemini-3.8-flash', 'gemini-3.5-flash', 'gemini-2.5-flash'];
+      let models = ['gemini-3.8-flash', 'gemini-3.5-flash', 'gemini-3.5-flash-lite'];
       try {
         const listRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(cfg.apiKey)}`);
         if (listRes.ok) {
