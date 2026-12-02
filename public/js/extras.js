@@ -323,7 +323,7 @@
       tiles.forEach(t => {
         const from = document.getElementById(t[0]);
         const to = document.getElementById('sum-' + t[0]);
-        if (from && to.innerText !== from.innerText) to.innerText = from.innerText;
+        if (from && to.textContent !== from.textContent.trim()) to.textContent = from.textContent.trim();
       });
       view.querySelectorAll('td[id^="val-"]').forEach(td => {
         td.parentElement.style.display = /^(-|0원)$/.test(td.textContent.trim()) ? 'none' : '';
