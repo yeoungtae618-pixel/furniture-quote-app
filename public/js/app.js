@@ -9,20 +9,19 @@ document.addEventListener('DOMContentLoaded', async () => {
   let serverInfo = { localIp: window.location.hostname, port: window.location.port || 3000 };
   let engine = null;
   let plan2dEngine = null;
-  let drawingEngine = null;
 
   const FURNITURE_CATEGORIES = [
-    { id: 'sink', name: '맞춤 씽크대 (주방)', icon: '🍳', desc: '일자/ㄱ자/ㄴ자/ㄷ자 일체형 코너장 연결 (상부·하부 코너장 일체화 시공)', defaultW: 2700, defaultH: 860, defaultD: 600, hasCountertop: true, hasUpper: true },
-    { id: 'wardrobe', name: '붙박이장', icon: '🚪', desc: '천장 마감 슬라이딩/여닫이, 내부 서랍 및 옷걸이봉', defaultW: 3000, defaultH: 2350, defaultD: 650, hasCountertop: false, hasUpper: false },
-    { id: 'shoe_cabinet', name: '신발장', icon: '👞', desc: '하부 200mm 띄움 시공 & T5 조명 & 중간 오픈 니치', defaultW: 1200, defaultH: 2300, defaultD: 380, hasCountertop: false, hasUpper: false },
-    { id: 'storage', name: '수납장(팬트리)', icon: '📦', desc: '다목적 5단 이동 선반 다용도실/팬트리 수납', defaultW: 900, defaultH: 2100, defaultD: 450, hasCountertop: false, hasUpper: false },
-    { id: 'drawers', name: '서랍장', icon: '🗄️', desc: '3단/4단/5단 와이드 볼레일 레일 서랍장', defaultW: 900, defaultH: 950, defaultD: 500, hasCountertop: false, hasUpper: false },
-    { id: 'island', name: '아일랜드 식탁', icon: '🍽️', desc: '인조대리석 상판 오버행(무릎공간) & 가전 인출 수납', defaultW: 1800, defaultH: 860, defaultD: 850, hasCountertop: true, hasUpper: false },
-    { id: 'display_glass', name: '장식장(유리문)', icon: '✨', desc: '슬림 알루미늄 프레임, 8T 강화유리 & 세로 LED 조명', defaultW: 900, defaultH: 2100, defaultD: 400, hasCountertop: false, hasUpper: false },
-    { id: 'prep_counter', name: '조리대', icon: '🔪', desc: '인조대리석 상판 수납 서랍 독립 조리 작업대', defaultW: 1000, defaultH: 860, defaultD: 600, hasCountertop: true, hasUpper: false },
-    { id: 'tall_cabinet', name: '키큰장(가전)', icon: '⚡', desc: '밥솥 인출 레일 & 광파오븐 수납 단독 키큰장', defaultW: 600, defaultH: 2350, defaultD: 600, hasCountertop: false, hasUpper: false },
-    { id: 'tv_console', name: '티비다이', icon: '📺', desc: '거실 모던 로우보드, 오픈 AV 니치 & 배선홀', defaultW: 2000, defaultH: 450, defaultD: 420, hasCountertop: false, hasUpper: false },
-    { id: 'hood_cabinet', name: '후드장', icon: '💨', desc: '빌트인 하이드 후드 & 상부 은색 배기 연통 덕트', defaultW: 800, defaultH: 700, defaultD: 350, hasCountertop: false, hasUpper: false }
+    { id: 'sink', name: '맞춤 씽크대 (주방)', icon: '', defaultW: 2700, defaultH: 860, defaultD: 600, hasCountertop: true, hasUpper: true },
+    { id: 'wardrobe', name: '붙박이장', icon: '', defaultW: 3000, defaultH: 2350, defaultD: 650, hasCountertop: false, hasUpper: false },
+    { id: 'shoe_cabinet', name: '신발장', icon: '', defaultW: 1200, defaultH: 2300, defaultD: 380, hasCountertop: false, hasUpper: false },
+    { id: 'storage', name: '수납장(팬트리)', icon: '', defaultW: 900, defaultH: 2100, defaultD: 450, hasCountertop: false, hasUpper: false },
+    { id: 'drawers', name: '서랍장', icon: '', defaultW: 900, defaultH: 950, defaultD: 500, hasCountertop: false, hasUpper: false },
+    { id: 'island', name: '아일랜드 식탁', icon: '', defaultW: 1800, defaultH: 860, defaultD: 850, hasCountertop: true, hasUpper: false },
+    { id: 'display_glass', name: '장식장(유리문)', icon: '', defaultW: 900, defaultH: 2100, defaultD: 400, hasCountertop: false, hasUpper: false },
+    { id: 'prep_counter', name: '조리대', icon: '', defaultW: 1000, defaultH: 860, defaultD: 600, hasCountertop: true, hasUpper: false },
+    { id: 'tall_cabinet', name: '키큰장(가전)', icon: '', defaultW: 600, defaultH: 2350, defaultD: 600, hasCountertop: false, hasUpper: false },
+    { id: 'tv_console', name: '티비다이', icon: '', defaultW: 2000, defaultH: 450, defaultD: 420, hasCountertop: false, hasUpper: false },
+    { id: 'hood_cabinet', name: '후드장', icon: '', defaultW: 800, defaultH: 700, defaultD: 350, hasCountertop: false, hasUpper: false }
   ];
 
   const state = {
@@ -229,6 +228,10 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   function calculateSingleItemPricing(item) {
     if (!settings) return;
+    if (item.category === 'bathroom' || item.category === 'partition') {
+      item.pricing = { woodBodyCost: 0, doorVendorCost: 0, countertopCost: 0, fixedItemsCost: 0, installCost: 0, totalPrice: 0, depositPrice: 0, balancePrice: 0 };
+      return;
+    }
     const s = item.spec || state.spec;
     const door = item.selectedDoor || state.selectedDoor || { sqmPrice: 42000 };
     const cat = item.category || 'sink';
@@ -621,7 +624,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     const modalTitle = modal.querySelector('.modal-title');
     if (modalTitle) {
-      modalTitle.innerText = mode === 'add' ? '➕ 신규 맞춤 가구 품목 추가' : '🔄 맞춤 가구 종류 변경';
+      modalTitle.innerText = mode === 'add' ? '신규 맞춤 가구 품목 추가' : '맞춤 가구 종류 변경';
     }
 
     grid.innerHTML = '';
@@ -748,19 +751,17 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 
   // 4. 네비게이션 뷰 전환 (PC 사이드바 + 모바일 상단/하단 전환)
-  const navViews = ['studio', 'drawing', 'sketch', 'formula', 'field', 'orders', 'ledger', 'company', 'settings', 'doors', 'dev'];
+  const navViews = ['studio', 'sketch', 'formula', 'field', 'orders', 'company', 'settings', 'doors', 'dev'];
   const pageTitles = {
-    studio: { title: '3D 도면 설계 및 현장 실측', desc: '주방 모듈별 치수 입력 및 실시간 3D 시뮬레이션과 견적을 산출합니다.' },
-    drawing: { title: '📐 평면 도면 직접 드로잉 스튜디오', desc: '방 크기를 설정하고 마우스로 벽체와 맞춤 가구 모듈을 자유롭게 배치하여 3D 및 견적으로 즉시 변환합니다.' },
-    sketch: { title: '📷 현장 수기 스케치 & 실측 사진 도면 변환 AI 센터', desc: '현장 수첩이나 종이에 직접 적은 실측 메모 사진을 올리면 치수를 분석하여 2D CAD 평면도, 3D 가구 모델링, 공장 원목원장 산출식으로 원클릭 즉시 자동 반영합니다.' },
-    formula: { title: '📊 피앙세가구 공장 산출식 & 원장 절단 네스팅', desc: '공장 기준 산출식(자당 12만, m당 25만, EP/몰딩/걸레받이/시공비)과 2220×2440mm 원장 자투리 극대화 2D 절단 도면 및 원가를 실시간 비교 분석합니다.' },
-    field: { title: '영업사원 현장 실측 & 발주 관리 워크벤치', desc: '현장 실측 치수(전체길이, 천장고, 키큰장, 하부/상부 모듈, 배관위치, 체크리스트)를 정밀 입력하고 도면과 견적을 즉시 연동합니다.' },
-    orders: { title: '수주 및 고객 견적 관리', desc: '발송된 견적 현황과 계약서 서명, 입금 완료 및 누적 매출을 관리합니다.' },
-    ledger: { title: '📦 자재·제품 수불부 (입고·출고·재고 수동 관리)', desc: '원목원장, 완제품 문짝, 하드웨어 등 모든 자재 입출고를 수동 등록하고 품목별 현재고 및 자산을 실시간 관리합니다.' },
-    company: { title: '피앙세가구 사업자 정보 관리', desc: '상호명, 대표자, 사업자등록번호, 주소, 입금 계좌 및 직인을 관리하며 계약서와 문자에 자동 연동됩니다.' },
-    settings: { title: '자재별 고정 단가표 설정', desc: '원목 몸통, 대리석 상판 단가, 기본 시공비, 마진율 및 고정 부속품을 직접 수정합니다.' },
-    doors: { title: '기성품 도어 카탈로그 관리', desc: '외주 도어 업체별 모델과 헤베(m²)당 단가를 등록하고 수정합니다.' },
-    dev: { title: 'AI 개발자 실시간 수정 & 자율 반영 센터', desc: '요구사항을 등록하시면 별도의 채팅 없이도 AI가 10초마다 자동 감지하여 즉시 코드를 수정하고 배포합니다.' }
+    studio: { title: '3D 도면 설계 및 현장 실측' },
+    sketch: { title: '현장 스케치 도면화' },
+    formula: { title: '공장 산출식' },
+    field: { title: '영업사원 현장 실측 & 발주 관리 워크벤치' },
+    orders: { title: '수주 및 고객 견적 관리' },
+    company: { title: '피앙세가구 사업자 정보 관리' },
+    settings: { title: '자재별 고정 단가표 설정' },
+    doors: { title: '기성품 도어 카탈로그 관리' },
+    dev: { title: 'AI 개발자 실시간 수정 & 자율 반영 센터' }
   };
 
   function switchView(viewName) {
@@ -776,19 +777,111 @@ document.addEventListener('DOMContentLoaded', async () => {
     const info = pageTitles[viewName];
     if (info) {
       document.getElementById('pc-page-title').innerText = info.title;
-      document.getElementById('pc-page-desc').innerText = info.desc;
     }
 
-    if (viewName === 'drawing') initDrawingCadEngine();
     if (viewName === 'sketch' && typeof window.initSketchConverter === 'function') window.initSketchConverter();
     if (viewName === 'formula' && typeof initFormulaEngine === 'function') initFormulaEngine();
     if (viewName === 'field') syncFieldFormFromState();
     if (viewName === 'orders') loadOrdersTable();
-    if (viewName === 'ledger' && typeof window.initLedgerView === 'function') window.initLedgerView();
     if (viewName === 'company') populateCompanyForm();
     if (viewName === 'doors') renderDoorAdminTable();
     if (viewName === 'dev') loadDevRequests();
   }
+
+  // 수주·스케치 화면과 공유하는 기능
+  window.fianceApp = {
+    state,
+    getSettings: () => settings,
+    getLayoutLabel,
+    openLinkResultModal,
+    refresh() {
+      syncFormInputsFromSpec();
+      syncVisualEngines();
+      calculateQuote();
+    },
+    showLinked(q) {
+      let bar = document.getElementById('linked-order-bar');
+      if (!bar) {
+        bar = document.createElement('div');
+        bar.id = 'linked-order-bar';
+        bar.className = 'card linked-order-bar';
+        const studio = document.getElementById('view-studio');
+        studio.insertBefore(bar, studio.firstChild);
+      }
+      bar.innerHTML = '';
+      bar.style.display = q ? 'flex' : 'none';
+      if (!q) return;
+      const label = document.createElement('strong');
+      label.textContent = `연결된 고객: ${q.customer.name} ${q.customer.phone || ''}`;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'btn-outline btn-sm';
+      btn.style.width = 'auto';
+      btn.textContent = '연결 해제';
+      btn.onclick = () => window.fianceApp.unlink();
+      bar.append(label, btn);
+    },
+    unlink() {
+      state.editingQuoteId = null;
+      state.sketchPlan = null;
+      ['cust-name', 'cust-phone', 'cust-address', 'field-site-name', 'field-client-name', 'field-client-phone'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.value = '';
+      });
+      this.showLinked(null);
+    },
+    linkOrder(q, view) {
+      state.editingQuoteId = q.id;
+      state.sketchPlan = q.sketch || null;
+      const set = (id, val) => {
+        const el = document.getElementById(id);
+        if (el) el.value = val || '';
+      };
+      set('cust-name', q.customer.name);
+      set('cust-phone', q.customer.phone);
+      set('cust-address', q.customer.address);
+      set('field-client-name', q.customer.name);
+      set('field-client-phone', q.customer.phone);
+      set('field-site-name', q.siteName || q.customer.address);
+      set('field-rep-name', q.repName);
+      set('field-measure-date', q.measureDate);
+      if (Array.isArray(q.items) && q.items.length > 0) {
+        state.items = q.items.map(it => ({
+          ...it,
+          spec: JSON.parse(JSON.stringify(it.spec)),
+          selectedDoor: doorCatalog.find(d => d.name === it.spec.selectedDoorName) || state.selectedDoor,
+          pricing: { ...it.pricing }
+        }));
+        state.activeItemIndex = 0;
+        state.spec = JSON.parse(JSON.stringify(state.items[0].spec));
+        state.selectedDoor = state.items[0].selectedDoor;
+        updateSelectedDoorCard();
+        this.refresh();
+      }
+      if (state.sketchPlan && window.restoreSketch) window.restoreSketch(state.sketchPlan);
+      this.showLinked(q);
+      switchView(view || 'studio');
+    },
+    async captureHouse() {
+      if (!engine) return '';
+      engine.resize();
+      engine.setFullHouseMode(state.items, true);
+      await new Promise(r => setTimeout(r, 1500));
+      const image = engine.captureImage(1);
+      engine.setFullHouseMode(state.items, false);
+      const btn3d = document.querySelector('[data-viewmode="3d"]');
+      if (btn3d) btn3d.click();
+      return image;
+    },
+    async sendSms(to, text) {
+      const res = await fetch('/api/sms/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ to, text })
+      });
+      return res.json();
+    }
+  };
 
   window.state = state;
   window.switchView = switchView;
@@ -999,7 +1092,7 @@ document.addEventListener('DOMContentLoaded', async () => {
           if (el) el.style.display = 'inline-flex';
         });
         stdCamBtns.forEach(b => b.style.display = 'none');
-        showToast('🏠 발주된 모든 가구를 가상 실내 하우스에 통합 배치했습니다!');
+        showToast('발주된 모든 가구를 가상 실내 하우스에 통합 배치했습니다!');
       } else {
         if (planBoxEl) planBoxEl.style.display = 'none';
         if (canvasBoxEl) canvasBoxEl.style.display = 'block';
@@ -1177,7 +1270,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   });
 
   // -------------------------------------------------------------
-  // [신규] 🏠 집안 전체 공간 수정 권한 컨트롤러 (Full House Authority)
+  // [신규] 집안 전체 공간 수정 권한 컨트롤러 (Full House Authority)
   // -------------------------------------------------------------
   function setupHouseAuthorityControls() {
     // 1. 구역별 가구 표시 토글
@@ -1198,7 +1291,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         btnXRay.style.background = isXRay ? 'var(--brand)' : '';
         btnXRay.style.color = isXRay ? '#fff' : '';
         if (engine) engine.toggleXRayMode(isXRay);
-        showToast(isXRay ? '👻 골조 투시 모드(X-Ray)가 활성화되었습니다.' : '골조 투시 모드가 해제되었습니다.');
+        showToast(isXRay ? '골조 투시 모드(X-Ray)가 활성화되었습니다.' : '골조 투시 모드가 해제되었습니다.');
       });
     }
 
@@ -1214,143 +1307,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 
   // -------------------------------------------------------------
-  // [신규] 📐 평면 도면 직접 드로잉 스튜디오 엔진 초기화 및 이벤트
+  // [신규] 평면 도면 직접 드로잉 스튜디오 엔진 초기화 및 이벤트
   // -------------------------------------------------------------
-  function initDrawingCadEngine() {
-    if (!drawingEngine) {
-      const container = document.getElementById('drawing-cad-container');
-      if (container && typeof DrawingCadEngine !== 'undefined') {
-        drawingEngine = new DrawingCadEngine(container);
-        window.drawingEngine = drawingEngine;
-        setupDrawingCadControls();
-      }
-    } else {
-      setTimeout(() => drawingEngine.resizeCanvas(), 50);
-    }
-  }
-
-  function setupDrawingCadControls() {
-    // 1. 3D 변환 및 견적 산출 버튼
-    const btnConvert = document.getElementById('btn-drawing-convert-3d');
-    if (btnConvert) {
-      btnConvert.addEventListener('click', () => {
-        if (!drawingEngine) return;
-        const res = drawingEngine.exportTo3DAndQuote();
-        if (!res) return;
-
-        // state.spec 갱신
-        Object.assign(state.spec, res.kitchenSpec);
-        // state.items 갱신
-        state.items = res.allItems;
-        state.activeItemIndex = 0;
-
-        renderOrderItemTabs();
-        syncFormInputsFromSpec();
-        calculateQuote();
-
-        // 3D 뷰로 전환 및 3D 렌더링
-        switchView('studio');
-        setTimeout(() => {
-          if (engine) {
-            if (state.items.length > 1) {
-              const fullHouseBtn = document.getElementById('btn-viewmode-fullhouse');
-              if (fullHouseBtn) fullHouseBtn.click();
-            } else {
-              engine.updateSpec(state.spec);
-              engine.setCameraPreset('cad_iso');
-            }
-          }
-          showToast(`🎉 드로잉 도면의 ${state.items.length}개 가구 모듈이 3D 시뮬레이션과 발주 견적으로 즉시 변환되었습니다!`);
-        }, 120);
-      });
-    }
-
-    // 2. 도면 PNG 내보내기
-    const btnPng = document.getElementById('btn-drawing-export-png');
-    if (btnPng) {
-      btnPng.addEventListener('click', () => {
-        if (drawingEngine) drawingEngine.exportAsPNG();
-      });
-    }
-
-    // 3. 초기화
-    const btnReset = document.getElementById('btn-drawing-reset');
-    if (btnReset) {
-      btnReset.addEventListener('click', () => {
-        if (confirm('평면 도면의 모든 가구 배치를 초기화하시겠습니까?')) {
-          if (drawingEngine) drawingEngine.clearCanvas();
-        }
-      });
-    }
-
-    // 4. 방 크기 프리셋
-    document.querySelectorAll('.cad-room-preset').forEach(btn => {
-      btn.addEventListener('click', () => {
-        document.querySelectorAll('.cad-room-preset').forEach(b => b.classList.remove('active'));
-        btn.classList.add('active');
-        const w = parseInt(btn.dataset.w);
-        const d = parseInt(btn.dataset.d);
-        const layout = btn.dataset.layout;
-        const inpW = document.getElementById('input-cad-room-w');
-        const inpD = document.getElementById('input-cad-room-d');
-        if (inpW) inpW.value = w;
-        if (inpD) inpD.value = d;
-        if (drawingEngine) drawingEngine.setRoomSize(w, d, layout);
-      });
-    });
-
-    // 5. 방 크기 직접 적용
-    const btnApplyRoom = document.getElementById('btn-apply-cad-room');
-    if (btnApplyRoom) {
-      btnApplyRoom.addEventListener('click', () => {
-        const w = parseInt(document.getElementById('input-cad-room-w').value);
-        const d = parseInt(document.getElementById('input-cad-room-d').value);
-        if (drawingEngine) drawingEngine.setRoomSize(w, d);
-        showToast(`방 크기가 ${w.toLocaleString()} × ${d.toLocaleString()}mm로 설정되었습니다.`);
-      });
-    }
-
-    // 6. 가구 스탬프 팔레트 버튼 클릭
-    document.querySelectorAll('.cad-stamp-btn').forEach(btn => {
-      btn.addEventListener('click', () => {
-        if (!drawingEngine) return;
-        const type = btn.dataset.type;
-        const name = btn.dataset.name;
-        const w = parseInt(btn.dataset.w);
-        const d = parseInt(btn.dataset.d);
-        const category = btn.dataset.cat;
-        drawingEngine.addItem({ type, name, w, d, category, x: 0, y: 0 });
-        showToast(`[${name}] 모듈이 도면에 추가되었습니다.`);
-      });
-    });
-
-    // 7. 툴 선택 (선택 vs 벽체 펜)
-    const btnToolSelect = document.getElementById('btn-cad-tool-select');
-    const btnToolWall = document.getElementById('btn-cad-tool-wall');
-    if (btnToolSelect && btnToolWall) {
-      btnToolSelect.addEventListener('click', () => {
-        btnToolSelect.classList.add('active');
-        btnToolWall.classList.remove('active');
-        if (drawingEngine) drawingEngine.activeTool = 'select';
-      });
-      btnToolWall.addEventListener('click', () => {
-        btnToolWall.classList.add('active');
-        btnToolSelect.classList.remove('active');
-        if (drawingEngine) drawingEngine.activeTool = 'wall_pen';
-        showToast('벽체 그리기 모드: 마우스를 클릭하고 드래그하여 벽체를 그리세요.');
-      });
-    }
-
-    // 8. 화면 맞춤
-    const btnFit = document.getElementById('btn-cad-fit');
-    if (btnFit) {
-      btnFit.addEventListener('click', () => {
-        if (drawingEngine) drawingEngine.fitToScreen();
-      });
-    }
-  }
-
-  // 5-5. 영업사원 현장 실측 워크벤치 양방향 동기화 및 이벤트
   function syncFieldFormFromState() {
     const setVal = (id, val) => {
       const el = document.getElementById(id);
@@ -1959,13 +1917,19 @@ document.addEventListener('DOMContentLoaded', async () => {
       : [];
 
     try {
-      const res = await fetch('/api/quotes', {
-        method: 'POST',
+      const editingId = state.editingQuoteId;
+      const fieldVal = id => document.getElementById(id)?.value.trim() || '';
+      const res = await fetch(editingId ? `/api/quotes/${editingId}` : '/api/quotes', {
+        method: editingId ? 'PATCH' : 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           customerName: name,
           customerPhone: phone,
           customerAddress: address,
+          siteName: fieldVal('field-site-name'),
+          repName: fieldVal('field-rep-name'),
+          measureDate: fieldVal('field-measure-date'),
+          sketch: state.sketchPlan || undefined,
           items: payloadItems,
           orderGrandTotal: state.orderGrandTotal,
           orderGrandDeposit: state.orderGrandDeposit,
@@ -1993,6 +1957,8 @@ document.addEventListener('DOMContentLoaded', async () => {
       const data = await res.json();
       if (data.success) {
         submitModal.style.display = 'none';
+        state.editingQuoteId = data.quote.id;
+        window.fianceApp.showLinked(data.quote);
         openLinkResultModal(data.quote, data.localIp, data.port);
       } else {
         alert('저장 실패: ' + data.message);
@@ -2064,13 +2030,32 @@ document.addEventListener('DOMContentLoaded', async () => {
     const smsBtn = document.getElementById('btn-trigger-sms');
     smsBtn.href = `sms:${quote.customer.phone || ''}?body=${encodeURIComponent(smsText)}`;
     smsBtn.onclick = (e) => {
-      // 데스크톱 환경 안내
       if (!/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)) {
         e.preventDefault();
         navigator.clipboard.writeText(smsText);
-        showToast('PC에서는 문자 앱 대신 문구가 클립보드에 복사되었습니다. QR코드로 폰에서 확인하세요.');
+        showToast('PC에는 문자 앱이 없어 문구를 복사했습니다.');
       }
     };
+    const sendBtn = document.getElementById('btn-send-sms');
+    if (sendBtn) {
+      sendBtn.disabled = false;
+      sendBtn.onclick = async () => {
+        const to = quote.customer.phone || '';
+        if (!to) return alert('고객 휴대전화 번호를 먼저 입력하세요.');
+        if (!confirm(`${quote.customer.name} (${to})님께 문자를 발송할까요?`)) return;
+        sendBtn.disabled = true;
+        try {
+          const data = await window.fianceApp.sendSms(to, smsText);
+          if (data.success) showToast('문자 발송이 접수되었습니다.');
+          else if (data.needConfig) alert('사업자 정보 화면에서 문자 발송 설정을 먼저 저장하세요.');
+          else alert(data.message);
+        } catch (err) {
+          alert('발송 오류: ' + err.message);
+        } finally {
+          sendBtn.disabled = false;
+        }
+      };
+    }
 
     document.getElementById('btn-open-customer-view').onclick = () => {
       window.open(localViewerUrl, '_blank');
@@ -2082,121 +2067,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   document.getElementById('btn-close-result').onclick = () => resultModal.style.display = 'none';
 
   // 8. 관리자 - 수주 및 고객 관리 테이블 로드
-  async function loadOrdersTable() {
-    const tbody = document.getElementById('orders-table-body');
-    const mobileCards = document.getElementById('orders-mobile-cards');
-    tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; color:var(--text-secondary);">불러오는 중...</td></tr>';
-    mobileCards.innerHTML = '';
-
-    try {
-      const res = await fetch('/api/quotes');
-      const data = await res.json();
-      if (!data.success) return;
-
-      document.getElementById('kpi-total').innerText = `${data.stats.totalCount}건`;
-      document.getElementById('kpi-signed').innerText = `${data.stats.signedCount}건`;
-      document.getElementById('kpi-paid').innerText = `${data.stats.paidCount}건`;
-      document.getElementById('kpi-revenue').innerText = `${data.stats.totalRevenue.toLocaleString()}원`;
-
-      if (data.quotes.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; padding:30px; color:var(--text-tertiary);">등록된 견적 데이터가 없습니다.</td></tr>';
-        mobileCards.innerHTML = '<div style="text-align:center; padding:24px; color:var(--text-tertiary); font-size:13px;">등록된 견적 데이터가 없습니다.</div>';
-        return;
-      }
-
-      tbody.innerHTML = '';
-      data.quotes.forEach(q => {
-        const badgeHtml = q.status === 'paid'
-          ? '<span class="badge badge-paid">입금 완료</span>'
-          : (q.status === 'signed'
-            ? '<span class="badge badge-signed">서명/계약 완료</span>'
-            : '<span class="badge badge-pending">견적 대기</span>');
-
-        const dateStr = new Date(q.createdAt).toLocaleDateString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-        const widthDisplay = q.spec.totalWidth || q.spec.width || 2700;
-
-        // PC 테이블 행
-        const tr = document.createElement('tr');
-        tr.innerHTML = `
-          <td>
-            <div style="font-weight:700;">${q.customer.name}</div>
-            <div style="font-size:11px; color:var(--text-secondary);">${q.customer.phone || '-'}</div>
-          </td>
-          <td>
-            <div style="font-weight:600;">전체 폭 ${widthDisplay.toLocaleString()}mm</div>
-            <div style="font-size:11px; color:var(--text-secondary);">${q.spec.selectedDoorName || '표준 도어'}</div>
-          </td>
-          <td>
-            <div style="font-weight:700; color:var(--brand-dark);">${(q.pricing?.totalPrice || 0).toLocaleString()}원</div>
-            <div style="font-size:11px; color:var(--text-secondary);">계약금 ${(q.pricing?.depositPrice || 0).toLocaleString()}원</div>
-          </td>
-          <td>${badgeHtml}</td>
-          <td style="font-size:12px; color:var(--text-secondary);">${dateStr}</td>
-          <td>
-            <div style="display:flex; gap:6px;">
-              <button class="btn-outline btn-sm btn-view-3d">도면/계약서</button>
-              ${q.status !== 'paid' ? '<button class="btn-primary btn-sm btn-mark-paid" style="width:auto; padding:6px 10px;">입금확인</button>' : ''}
-              <button class="btn-outline btn-sm btn-del-quote" style="color:#B91C1C;">삭제</button>
-            </div>
-          </td>
-        `;
-
-        tr.querySelector('.btn-view-3d').onclick = () => window.open(`/viewer.html?id=${q.id}`, '_blank');
-        const payBtn = tr.querySelector('.btn-mark-paid');
-        if (payBtn) {
-          payBtn.onclick = async () => {
-            if (confirm(`[${q.customer.name}] 님의 계약금 입금을 확인 처리하시겠습니까?`)) {
-              await fetch(`/api/quotes/${q.id}/payment`, { method: 'POST' });
-              loadOrdersTable();
-              showToast('입금 확인 처리가 완료되었습니다.');
-            }
-          };
-        }
-        tr.querySelector('.btn-del-quote').onclick = async () => {
-          if (confirm(`[${q.customer.name}] 견적 내역을 삭제하시겠습니까?`)) {
-            await fetch(`/api/quotes/${q.id}`, { method: 'DELETE' });
-            loadOrdersTable();
-          }
-        };
-        tbody.appendChild(tr);
-
-        // 모바일용 간결 카드
-        const mCard = document.createElement('div');
-        mCard.className = 'card';
-        mCard.style.marginBottom = '10px';
-        mCard.innerHTML = `
-          <div class="card-body" style="padding:14px;">
-            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
-              <span style="font-weight:700; font-size:14px;">${q.customer.name}</span>
-              ${badgeHtml}
-            </div>
-            <div style="font-size:12px; color:var(--text-secondary); margin-bottom:8px;">
-              규격 ${widthDisplay.toLocaleString()}mm · ${q.spec.selectedDoorName || '표준 도어'}
-            </div>
-            <div style="display:flex; justify-content:space-between; align-items:center;">
-              <strong style="font-size:15px; color:var(--brand-dark);">${(q.pricing?.totalPrice || 0).toLocaleString()}원</strong>
-              <div style="display:flex; gap:6px;">
-                <button class="btn-outline btn-sm m-btn-view">3D 확인</button>
-                ${q.status !== 'paid' ? '<button class="btn-primary btn-sm m-btn-pay" style="width:auto;">입금확인</button>' : ''}
-              </div>
-            </div>
-          </div>
-        `;
-        mCard.querySelector('.m-btn-view').onclick = () => window.open(`/viewer.html?id=${q.id}`, '_blank');
-        const mPayBtn = mCard.querySelector('.m-btn-pay');
-        if (mPayBtn) {
-          mPayBtn.onclick = async () => {
-            if (confirm('입금 확인 처리하시겠습니까?')) {
-              await fetch(`/api/quotes/${q.id}/payment`, { method: 'POST' });
-              loadOrdersTable();
-            }
-          };
-        }
-        mobileCards.appendChild(mCard);
-      });
-    } catch (err) {
-      console.error(err);
-    }
+  function loadOrdersTable() {
+    if (window.renderOrders) window.renderOrders();
   }
 
   // 9-1. 전체 앱 상단 / 사이드바 브랜드 헤더 업데이트
@@ -2532,7 +2404,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       requests.forEach(r => {
         const prevStatus = knownRequestStatus.get(r.id);
         if (prevStatus && prevStatus !== 'done' && r.status === 'done') {
-          showToast(`🎉 [${r.id}] 개발 요청이 반영 완료되었습니다!`);
+          showToast(`[${r.id}] 개발 요청이 반영 완료되었습니다!`);
         }
         knownRequestStatus.set(r.id, r.status);
       });
@@ -2572,11 +2444,11 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   function getStatusBadgeHtml(status) {
     if (status === 'pending') {
-      return `<span class="badge" style="background:#FFF3C4; color:#92400E; font-size:11px; padding:3px 8px; border-radius:10px;">🟡 대기중 (AI 감지 대기)</span>`;
+      return `<span class="badge" style="background:#FFF3C4; color:#92400E; font-size:11px; padding:3px 8px; border-radius:10px;">대기중 (AI 감지 대기)</span>`;
     } else if (status === 'processing') {
-      return `<span class="badge" style="background:#DBEAFE; color:#1E40AF; font-size:11px; padding:3px 8px; border-radius:10px;">🔵 AI 수정 처리중...</span>`;
+      return `<span class="badge" style="background:#DBEAFE; color:#1E40AF; font-size:11px; padding:3px 8px; border-radius:10px;">AI 수정 처리중...</span>`;
     } else if (status === 'done') {
-      return `<span class="badge" style="background:#D1FAE5; color:#065F46; font-size:11px; padding:3px 8px; border-radius:10px;">🟢 반영 완료</span>`;
+      return `<span class="badge" style="background:#D1FAE5; color:#065F46; font-size:11px; padding:3px 8px; border-radius:10px;">반영 완료</span>`;
     }
     return `<span class="badge" style="background:#F3ECE3; color:#6E6157; font-size:11px; padding:3px 8px; border-radius:10px;">${status}</span>`;
   }
@@ -2588,7 +2460,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (!requests || requests.length === 0) {
       container.innerHTML = `
         <div style="text-align:center; padding:40px 16px; color:var(--text-tertiary); font-size:13px;">
-          <div style="font-size:32px; margin-bottom:8px;">📝</div>
+          <div style="font-size:32px; margin-bottom:8px;"></div>
           아직 등록된 개발 요청이 없습니다.<br>
           원하시는 기능이나 수정사항을 좌측 폼에 입력하시면 AI가 자동으로 읽고 반영합니다.
         </div>`;
@@ -2617,7 +2489,7 @@ document.addEventListener('DOMContentLoaded', async () => {
           ${req.response ? `
             <div class="dev-req-response-box">
               <div style="font-weight:700; font-size:11px; color:var(--brand-dark); margin-bottom:3px; display:flex; align-items:center; gap:4px;">
-                <span>🤖 AI 개발자 반영 내역</span>
+                <span>AI 개발자 반영 내역</span>
                 ${completedStr ? `<span style="font-size:10px; color:var(--text-tertiary); font-weight:normal;">(${completedStr})</span>` : ''}
               </div>
               <div>${escapeHtml(req.response)}</div>
@@ -2643,9 +2515,9 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     const recent = [...requests].reverse().slice(0, 3);
     container.innerHTML = recent.map(req => {
-      let icon = '🟡';
-      if (req.status === 'processing') icon = '🔵';
-      if (req.status === 'done') icon = '🟢';
+      let icon = '';
+      if (req.status === 'processing') icon = '';
+      if (req.status === 'done') icon = '';
 
       const shortMsg = req.message.length > 38 ? req.message.substring(0, 38) + '...' : req.message;
 
@@ -2687,7 +2559,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         const data = await res.json();
         if (data.success) {
           msgInput.value = '';
-          showToast('🛡️ 대기열에 등록되었습니다! (토큰 소모 0%) 대화창에 "개발 탭 반영해줘"라고 하시면 일괄 처리합니다.');
+          showToast('대기열에 등록되었습니다! (토큰 소모 0%) 대화창에 "개발 탭 반영해줘"라고 하시면 일괄 처리합니다.');
           loadDevRequests();
         } else {
           alert('전송 실패: ' + (data.message || '알 수 없는 오류'));
@@ -2720,7 +2592,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(textToCopy).then(() => {
-        showToast(`📋 대기 중인 ${pendings.length}건이 복사되었습니다! 대화창에 붙여넣기(Ctrl+V)하세요.`);
+        showToast(`대기 중인 ${pendings.length}건이 복사되었습니다! 대화창에 붙여넣기(Ctrl+V)하세요.`);
       }).catch(() => {
         prompt('아래 요청 내용을 복사하여 대화창에 붙여넣으세요:', textToCopy);
       });
@@ -2792,12 +2664,12 @@ document.addEventListener('DOMContentLoaded', async () => {
       const res = await fetch('/api/dev-requests', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ author: '피앙세가구 대표님', message: `[⚡ 빠른요청] ${msg}` })
+        body: JSON.stringify({ author: '피앙세가구 대표님', message: `[빠른요청] ${msg}` })
       });
       const data = await res.json();
       if (data.success) {
         quickInput.value = '';
-        showToast('🛡️ 대기열에 등록되었습니다! (토큰 소모 0%) 대화창에 "개발 탭 반영해줘"라고 하시면 일괄 처리합니다.');
+        showToast('대기열에 등록되었습니다! (토큰 소모 0%) 대화창에 "개발 탭 반영해줘"라고 하시면 일괄 처리합니다.');
         loadDevRequests();
       } else {
         alert('전송 실패: ' + (data.message || '알 수 없는 오류'));
