@@ -431,6 +431,35 @@
     });
   }
 
+  /**
+   * 휴대폰 원본 사진(수 MB)을 AI 판독에 적당한 크기(긴 변 2000px JPEG)로 줄임
+   * - 전송 속도 향상, 서버 용량 초과·시간 초과 방지
+   */
+  function shrinkImageDataUrl(dataUrl, maxSide = 2000, quality = 0.88) {
+    return new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const scale = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
+          const w = Math.round(img.naturalWidth * scale);
+          const h = Math.round(img.naturalHeight * scale);
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillRect(0, 0, w, h);
+          ctx.drawImage(img, 0, 0, w, h);
+          resolve(canvas.toDataURL('image/jpeg', quality));
+        } catch (e) {
+          resolve(dataUrl);
+        }
+      };
+      img.onerror = () => resolve(dataUrl);
+      img.src = dataUrl;
+    });
+  }
+
   async function analyzeCurrentImageWithAI() {
     if (!currentSketch.imageSrc) {
       alert('먼저 분석할 스케치 사진을 업로드해주세요.');
@@ -449,7 +478,8 @@
     }
 
     try {
-      const dataUrl = await toBase64DataUrl(currentSketch.imageSrc);
+      const originalDataUrl = await toBase64DataUrl(currentSketch.imageSrc);
+      const dataUrl = await shrinkImageDataUrl(originalDataUrl);
       const localCfg = getLocalAiConfig();
       const payload = { imageBase64: dataUrl };
       if (localCfg && localCfg.apiKey) {
@@ -461,7 +491,12 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
       });
-      const data = await res.json();
+      let data;
+      try {
+        data = await res.json();
+      } catch (parseErr) {
+        data = { success: false, message: `서버 응답 오류 (HTTP ${res.status}) — 사진 용량이 너무 크거나 서버가 재시작 중일 수 있습니다. 잠시 후 다시 시도해주세요.` };
+      }
 
       if (data.success && data.analysis) {
         currentSketch.room = data.analysis.room || currentSketch.room;
@@ -475,7 +510,7 @@
           window.showToast(`🤖 AI가 스케치에서 ${currentSketch.items.length}개 가구와 치수를 자동으로 읽어냈습니다!`);
         }
       } else {
-        if (data.needApiKey || (data.message && data.message.includes('API key'))) {
+        if (data.needApiKey || (data.message && /api key|API_KEY/i.test(data.message))) {
           const panel = document.getElementById('sketch-ai-config-panel');
           if (panel) panel.style.display = 'block';
         }
