@@ -460,6 +460,59 @@
     });
   }
 
+  function extractJsonText(text) {
+    let t = String(text || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/i, '').trim();
+    try { return JSON.parse(t); } catch (e) {}
+    const a = t.indexOf('{'), b = t.lastIndexOf('}');
+    if (a >= 0 && b > a) return JSON.parse(t.slice(a, b + 1));
+    throw new Error('AI 응답을 해석하지 못했습니다');
+  }
+
+  /**
+   * 서버(Render) 지역이 Gemini 미지원일 때: 이 기기(한국)에서 Gemini를 직접 호출
+   */
+  async function analyzeDirectFromBrowser(dataUrl, apiKey) {
+    const promptRes = await fetch('/api/sketch/prompt');
+    const promptData = await promptRes.json();
+    const m = String(dataUrl).match(/^data:(image\/[a-zA-Z0-9+.-]+);base64,(.+)$/);
+    if (!m) throw new Error('이미지 형식 오류');
+    const keyQ = encodeURIComponent(apiKey);
+    const isStudioKey = /^AIza/.test(apiKey);
+    const studio = ['gemini-2.5-flash', 'gemini-flash-latest'].map(mm => `https://generativelanguage.googleapis.com/v1beta/models/${mm}:generateContent?key=${keyQ}`);
+    const vertex = ['gemini-2.5-flash', 'gemini-2.0-flash-001'].map(mm => `https://aiplatform.googleapis.com/v1/publishers/google/models/${mm}:generateContent?key=${keyQ}`);
+    const urls = isStudioKey ? studio : [...vertex, ...studio];
+    const body = JSON.stringify({
+      contents: [{ role: 'user', parts: [
+        { text: promptData.prompt },
+        { inlineData: { mimeType: m[1], data: m[2] } }
+      ] }],
+      generationConfig: { temperature: 0.1, responseMimeType: 'application/json' }
+    });
+    let lastErr = null;
+    for (const url of urls) {
+      try {
+        const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(j.error?.message || `Gemini 오류 (${r.status})`);
+        const parts = j.candidates?.[0]?.content?.parts || [];
+        const text = parts.filter(p => p.text && !p.thought).map(p => p.text).join('');
+        if (!text) throw new Error('AI가 결과를 돌려주지 않았습니다');
+        const parsed = extractJsonText(text);
+        const normRes = await fetch('/api/sketch/normalize', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ parsed })
+        });
+        const norm = await normRes.json();
+        if (!norm.success) throw new Error(norm.message || '결과 정리 실패');
+        return { success: true, provider: 'gemini', analysis: norm.analysis, direct: true };
+      } catch (e) {
+        lastErr = e;
+      }
+    }
+    throw lastErr || new Error('브라우저 직접 판독 실패');
+  }
+
   async function analyzeCurrentImageWithAI() {
     if (!currentSketch.imageSrc) {
       alert('먼저 분석할 스케치 사진을 업로드해주세요.');
@@ -496,6 +549,21 @@
         data = await res.json();
       } catch (parseErr) {
         data = { success: false, message: `서버 응답 오류 (HTTP ${res.status}) — 사진 용량이 너무 크거나 서버가 재시작 중일 수 있습니다. 잠시 후 다시 시도해주세요.` };
+      }
+
+      // 서버 지역이 Gemini 미지원 → 이 기기에서 직접 호출해서 재시도
+      const isLocationBlocked = data && !data.success && (data.locationBlocked || /location is not supported/i.test(data.message || ''));
+      if (isLocationBlocked && localCfg && localCfg.apiKey && localCfg.provider !== 'openai') {
+        if (badge) badge.innerHTML = '⏳ <strong>서버 지역 제한으로 이 기기에서 직접 AI 판독을 시도합니다...</strong>';
+        try {
+          data = await analyzeDirectFromBrowser(dataUrl, localCfg.apiKey);
+        } catch (directErr) {
+          data = { success: false, message: `서버 지역 제한(Render) + 기기 직접 판독도 실패: ${directErr.message}` };
+        }
+      }
+      else if (isLocationBlocked) {
+        data.message = '서버 지역 제한으로 이 기기에서 직접 판독해야 합니다. [🔑 AI 비전 키 설정]에서 Gemini 키를 한 번 다시 입력·저장해주세요.';
+        data.needApiKey = true;
       }
 
       if (data.success && data.analysis) {

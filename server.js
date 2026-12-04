@@ -440,40 +440,7 @@ app.post('/api/sketch/ai-config', (req, res) => {
   });
 });
 
-app.post('/api/sketch/analyze', async (req, res) => {
-  try {
-    const { imageBase64, mimeType, apiKey: reqApiKey, provider: reqProvider } = req.body;
-    if (!imageBase64) {
-      return res.status(400).json({ success: false, message: '분석할 스케치 이미지 데이터가 없습니다.' });
-    }
-
-    // 브라우저에 저장된 키(사용자가 가장 최근에 입력한 키)를 우선 사용
-    let cfg = getAiVisionConfig();
-    if (reqApiKey && String(reqApiKey).trim()) {
-      cfg = {
-        hasKey: true,
-        provider: reqProvider === 'openai' ? 'openai' : 'gemini',
-        apiKey: String(reqApiKey).trim(),
-        source: 'request'
-      };
-    }
-    if (!cfg.hasKey) {
-      return res.status(400).json({
-        success: false,
-        needApiKey: true,
-        message: 'AI 비전 API 키가 설정되지 않았습니다. 상단의 [🔑 AI 인식 설정]에서 Gemini 또는 OpenAI API 키를 1회 등록해주세요.'
-      });
-    }
-
-    let cleanBase64 = imageBase64;
-    let detectedMime = mimeType || 'image/jpeg';
-    const dataUrlMatch = String(imageBase64).match(/^data:(image\/[a-zA-Z0-9+.-]+);base64,(.+)$/);
-    if (dataUrlMatch) {
-      detectedMime = dataUrlMatch[1];
-      cleanBase64 = dataUrlMatch[2];
-    }
-
-    const promptText = `당신은 대한민국 맞춤 가구·인테리어(피앙세가구) 30년 경력의 현장 실측 및 CAD 도면 설계 전문가입니다.
+const SKETCH_PROMPT = `당신은 대한민국 맞춤 가구·인테리어(피앙세가구) 30년 경력의 현장 실측 및 CAD 도면 설계 전문가입니다.
 첨부된 현장 손스케치/메모 사진 속의 손글씨 치수(mm/m/자), 기호, 가구 명칭, 공간 구획을 하나도 빠짐없이 정밀 판독하여 아래 JSON 형식으로만 반환하세요.
 
 [판독 규칙]
@@ -519,6 +486,97 @@ app.post('/api/sketch/analyze', async (req, res) => {
   ]
 }`;
 
+function normalizeSketchAnalysis(parsed) {
+  parsed = parsed || {};
+  const room = parsed.room || {};
+  const ceilH = parseInt(room.ceilingHeight, 10) || 2350;
+  const rawItems = Array.isArray(parsed.items) ? parsed.items : [];
+
+  const normalizedItems = rawItems.map((it, idx) => {
+    const cat = SKETCH_CAT_COLORS[it.category] ? it.category : 'storage';
+    const box = it.box || {};
+    return {
+      id: 'sk_ai_' + Date.now() + '_' + idx,
+      name: it.name || '인식된 가구',
+      category: cat,
+      type: cat === 'sink' ? 'sink_base' : (cat === 'tall' ? 'tall_pantry' : cat),
+      w: Math.max(100, parseInt(it.w, 10) || 900),
+      d: Math.max(50, parseInt(it.d, 10) || (cat === 'shoe_cabinet' ? 350 : 600)),
+      h: Math.max(100, parseInt(it.h, 10) || (cat === 'sink' ? 860 : ceilH)),
+      layout: it.layout || 'I',
+      color: SKETCH_CAT_COLORS[cat] || '#F1F5F9',
+      box: {
+        x: Math.min(90, Math.max(2, Number(box.x) || (15 + idx * 18))),
+        y: Math.min(90, Math.max(2, Number(box.y) || (20 + (idx % 2) * 30))),
+        w: Math.min(80, Math.max(10, Number(box.w) || 24)),
+        h: Math.min(80, Math.max(8, Number(box.h) || 18))
+      },
+      notes: it.notes || ''
+    };
+  });
+
+  return {
+    summary: parsed.summary || `${normalizedItems.length}개 가구/구역 판독 완료`,
+    room: {
+      name: room.name || '실측 현장 공간',
+      width: Math.max(1000, parseInt(room.width, 10) || 4500),
+      depth: Math.max(1000, parseInt(room.depth, 10) || 3500),
+      ceilingHeight: ceilH,
+      layoutType: room.layoutType || 'I'
+    },
+    items: normalizedItems
+  };
+}
+
+// 브라우저에서 직접 Gemini를 호출할 때 쓰는 프롬프트 (서버 지역이 Gemini 미지원일 때 우회용)
+app.get('/api/sketch/prompt', (req, res) => {
+  res.json({ success: true, prompt: SKETCH_PROMPT });
+});
+
+// 브라우저가 직접 받은 AI 결과를 서버와 같은 형식으로 정리
+app.post('/api/sketch/normalize', (req, res) => {
+  try {
+    res.json({ success: true, analysis: normalizeSketchAnalysis(req.body && req.body.parsed) });
+  } catch (err) {
+    res.status(400).json({ success: false, message: 'AI 결과 정리 실패: ' + err.message });
+  }
+});
+
+app.post('/api/sketch/analyze', async (req, res) => {
+  try {
+    const { imageBase64, mimeType, apiKey: reqApiKey, provider: reqProvider } = req.body;
+    if (!imageBase64) {
+      return res.status(400).json({ success: false, message: '분석할 스케치 이미지 데이터가 없습니다.' });
+    }
+
+    // 브라우저에 저장된 키(사용자가 가장 최근에 입력한 키)를 우선 사용
+    let cfg = getAiVisionConfig();
+    if (reqApiKey && String(reqApiKey).trim()) {
+      cfg = {
+        hasKey: true,
+        provider: reqProvider === 'openai' ? 'openai' : 'gemini',
+        apiKey: String(reqApiKey).trim(),
+        source: 'request'
+      };
+    }
+    if (!cfg.hasKey) {
+      return res.status(400).json({
+        success: false,
+        needApiKey: true,
+        message: 'AI 비전 API 키가 설정되지 않았습니다. 상단의 [🔑 AI 인식 설정]에서 Gemini 또는 OpenAI API 키를 1회 등록해주세요.'
+      });
+    }
+
+    let cleanBase64 = imageBase64;
+    let detectedMime = mimeType || 'image/jpeg';
+    const dataUrlMatch = String(imageBase64).match(/^data:(image\/[a-zA-Z0-9+.-]+);base64,(.+)$/);
+    if (dataUrlMatch) {
+      detectedMime = dataUrlMatch[1];
+      cleanBase64 = dataUrlMatch[2];
+    }
+
+    const promptText = SKETCH_PROMPT;
+
     let parsed = null;
 
     if (cfg.provider === 'openai') {
@@ -553,6 +611,7 @@ app.post('/api/sketch/analyze', async (req, res) => {
     } else {
       // Gemini Vision: 실제 사용 가능한 모델 목록을 조회해서 안정 버전 우선으로 시도
       const fallbackModels = ['gemini-2.5-flash', 'gemini-flash-latest'];
+      const isStudioKey = /^AIza/.test(cfg.apiKey);
       let models = [...fallbackModels];
       try {
         const listRes = await fetchWithTimeout(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(cfg.apiKey)}`, {}, 15000);
@@ -570,21 +629,34 @@ app.post('/api/sketch/analyze', async (req, res) => {
         available.sort((a, b) => (isPreview(a) - isPreview(b)) || (version(b) - version(a)) || a.localeCompare(b));
         models = Array.from(new Set([...available.slice(0, 4), ...fallbackModels]));
       } catch (e) {
-        if (/api key|API_KEY|permission|denied/i.test(e.message)) throw e;
+        // AIza(AI Studio) 키인데 키 오류면 즉시 중단, 그 외(AQ 등 클라우드 키)는 Vertex AI 경로로 계속 시도
+        if (isStudioKey && /api key|API_KEY|permission|denied/i.test(e.message)) throw e;
       }
 
+      // 시도 목록: AI Studio 주소 + (AIza가 아닌 키는) Google Cloud Vertex AI 주소
+      const keyQ = encodeURIComponent(cfg.apiKey);
+      const studioAttempts = models.map(m => ({
+        label: `AI Studio ${m}`,
+        url: `https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent?key=${keyQ}`
+      }));
+      const vertexAttempts = ['gemini-2.5-flash', 'gemini-2.0-flash-001'].map(m => ({
+        label: `Vertex AI ${m}`,
+        url: `https://aiplatform.googleapis.com/v1/publishers/google/models/${m}:generateContent?key=${keyQ}`
+      }));
+      const attempts = isStudioKey ? studioAttempts : [...vertexAttempts, ...studioAttempts];
+
       const errors = [];
-      for (const modelName of models) {
+      for (const { label: modelName, url } of attempts) {
         try {
-          const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${encodeURIComponent(cfg.apiKey)}`;
           const gemRes = await fetchWithTimeout(url, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               contents: [{
+                role: 'user',
                 parts: [
                   { text: promptText },
-                  { inline_data: { mime_type: detectedMime, data: cleanBase64 } }
+                  { inlineData: { mimeType: detectedMime, data: cleanBase64 } }
                 ]
               }],
               generationConfig: {
@@ -610,65 +682,34 @@ app.post('/api/sketch/analyze', async (req, res) => {
           break;
         } catch (err) {
           console.warn(`[sketch] ${modelName} 실패:`, err.message);
+          err.message = `[${modelName}] ${err.message}`;
           errors.push(err);
           // 키 오류는 다른 모델로 바꿔도 동일하므로 즉시 중단
-          if (err.status === 400 && /api key/i.test(err.message)) break;
-          if (err.status === 401 || err.status === 403) break;
+          if (isStudioKey && err.status === 400 && /api key/i.test(err.message)) break;
+          if (isStudioKey && (err.status === 401 || err.status === 403)) break;
         }
       }
       if (!parsed) {
         // "모델 없음(404)" 오류보다 실제 원인(키·할당량 등)을 우선 보여줌
         const meaningful = errors.find(e => e.status && e.status !== 404) || errors[0];
+        if (!isStudioKey && meaningful) {
+          meaningful.message += ' — 입력한 키가 AIza로 시작하지 않습니다. https://aistudio.google.com/apikey 에서 AIza로 시작하는 Gemini 키를 새로 받아 넣어보세요.';
+        }
         throw meaningful || new Error('Gemini Vision 분석 실패');
       }
     }
 
-    const room = parsed.room || {};
-    const ceilH = parseInt(room.ceilingHeight, 10) || 2350;
-    const rawItems = Array.isArray(parsed.items) ? parsed.items : [];
-
-    const normalizedItems = rawItems.map((it, idx) => {
-      const cat = SKETCH_CAT_COLORS[it.category] ? it.category : 'storage';
-      const box = it.box || {};
-      return {
-        id: 'sk_ai_' + Date.now() + '_' + idx,
-        name: it.name || '인식된 가구',
-        category: cat,
-        type: cat === 'sink' ? 'sink_base' : (cat === 'tall' ? 'tall_pantry' : cat),
-        w: Math.max(100, parseInt(it.w, 10) || 900),
-        d: Math.max(50, parseInt(it.d, 10) || (cat === 'shoe_cabinet' ? 350 : 600)),
-        h: Math.max(100, parseInt(it.h, 10) || (cat === 'sink' ? 860 : ceilH)),
-        layout: it.layout || 'I',
-        color: SKETCH_CAT_COLORS[cat] || '#F1F5F9',
-        box: {
-          x: Math.min(90, Math.max(2, Number(box.x) || (15 + idx * 18))),
-          y: Math.min(90, Math.max(2, Number(box.y) || (20 + (idx % 2) * 30))),
-          w: Math.min(80, Math.max(10, Number(box.w) || 24)),
-          h: Math.min(80, Math.max(8, Number(box.h) || 18))
-        },
-        notes: it.notes || ''
-      };
-    });
-
     res.json({
       success: true,
       provider: cfg.provider,
-      analysis: {
-        summary: parsed.summary || `${normalizedItems.length}개 가구/구역 판독 완료`,
-        room: {
-          name: room.name || '실측 현장 공간',
-          width: Math.max(1000, parseInt(room.width, 10) || 4500),
-          depth: Math.max(1000, parseInt(room.depth, 10) || 3500),
-          ceilingHeight: ceilH,
-          layoutType: room.layoutType || 'I'
-        },
-        items: normalizedItems
-      }
+      analysis: normalizeSketchAnalysis(parsed)
     });
   } catch (err) {
     console.error('Sketch AI analyze error:', err);
     res.status(500).json({
       success: false,
+      // 서버(Render) 지역이 Gemini 미지원 국가일 때 → 브라우저에서 직접 호출하도록 신호
+      locationBlocked: /location is not supported|not available in your country|unsupported_country/i.test(err.message || ''),
       message: '스케치 AI 판독 중 오류가 발생했습니다: ' + err.message
     });
   }
