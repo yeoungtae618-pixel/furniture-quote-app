@@ -366,6 +366,26 @@ const SKETCH_CAT_COLORS = {
   partition: '#FEF3C7'
 };
 
+function fetchWithTimeout(url, options = {}, ms = 60000) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), ms);
+  return fetch(url, { ...options, signal: ctrl.signal })
+    .catch(err => {
+      if (err.name === 'AbortError') throw new Error(`AI 응답 시간 초과 (${Math.round(ms / 1000)}초)`);
+      throw err;
+    })
+    .finally(() => clearTimeout(timer));
+}
+
+// AI 응답에서 JSON만 안전하게 꺼내기 (```json 코드블록, 앞뒤 설명문 대응)
+function extractJson(text) {
+  let t = String(text || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/i, '').trim();
+  try { return JSON.parse(t); } catch (e) {}
+  const a = t.indexOf('{'), b = t.lastIndexOf('}');
+  if (a >= 0 && b > a) return JSON.parse(t.slice(a, b + 1));
+  throw new Error('AI 응답을 해석하지 못했습니다');
+}
+
 function getAiVisionConfig() {
   const settings = readJson(SETTINGS_FILE, DEFAULT_SETTINGS);
   if (settings.aiApiKey && settings.aiApiKey.trim()) {
@@ -427,8 +447,9 @@ app.post('/api/sketch/analyze', async (req, res) => {
       return res.status(400).json({ success: false, message: '분석할 스케치 이미지 데이터가 없습니다.' });
     }
 
+    // 브라우저에 저장된 키(사용자가 가장 최근에 입력한 키)를 우선 사용
     let cfg = getAiVisionConfig();
-    if (!cfg.hasKey && reqApiKey && String(reqApiKey).trim()) {
+    if (reqApiKey && String(reqApiKey).trim()) {
       cfg = {
         hasKey: true,
         provider: reqProvider === 'openai' ? 'openai' : 'gemini',
@@ -501,7 +522,7 @@ app.post('/api/sketch/analyze', async (req, res) => {
     let parsed = null;
 
     if (cfg.provider === 'openai') {
-      const oaiRes = await fetch('https://api.openai.com/v1/chat/completions', {
+      const oaiRes = await fetchWithTimeout('https://api.openai.com/v1/chat/completions', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -519,42 +540,44 @@ app.post('/api/sketch/analyze', async (req, res) => {
               ]
             }
           ],
-          max_tokens: 2048,
+          max_tokens: 4096,
           temperature: 0.1
         })
-      });
+      }, 90000);
       const oaiJson = await oaiRes.json();
       if (!oaiRes.ok) {
         throw new Error(oaiJson.error?.message || 'OpenAI API 호출 오류');
       }
       const rawText = oaiJson.choices?.[0]?.message?.content || '{}';
-      parsed = JSON.parse(rawText);
+      parsed = extractJson(rawText);
     } else {
-      // Gemini Vision (최신 gemini-3.8-flash 우선, 실패 시 사용 가능한 flash 모델 자동 조회)
-      let models = ['gemini-3.8-flash', 'gemini-3.5-flash', 'gemini-2.5-flash'];
+      // Gemini Vision: 실제 사용 가능한 모델 목록을 조회해서 안정 버전 우선으로 시도
+      const fallbackModels = ['gemini-2.5-flash', 'gemini-flash-latest'];
+      let models = [...fallbackModels];
       try {
-        const listRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(cfg.apiKey)}`);
-        if (listRes.ok) {
-          const listData = await listRes.json();
-          const available = (listData.models || [])
-            .filter(m => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
-            .map(m => m.name.replace(/^models\//, ''))
-            .filter(name => /flash/i.test(name) && !/lite|8b|audio|tts|live/i.test(name));
-          if (available.length > 0) {
-            // 최신 버전 우선 정렬 (내림차순)
-            available.sort((a, b) => b.localeCompare(a));
-            models = Array.from(new Set([...available, ...models]));
-          }
+        const listRes = await fetchWithTimeout(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(cfg.apiKey)}`, {}, 15000);
+        const listData = await listRes.json().catch(() => ({}));
+        if (!listRes.ok) {
+          // 키 자체가 잘못된 경우 여기서 바로 원인을 알려줌
+          throw new Error(listData.error?.message || `Gemini 모델 목록 조회 실패 (${listRes.status})`);
         }
+        const available = (listData.models || [])
+          .filter(m => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
+          .map(m => m.name.replace(/^models\//, ''))
+          .filter(name => /flash/i.test(name) && !/lite|8b|audio|tts|live|image|thinking|embedding|exp/i.test(name));
+        const isPreview = n => /preview/i.test(n);
+        const version = n => parseFloat((n.match(/gemini-(\d+(?:\.\d+)?)/) || [])[1] || '0');
+        available.sort((a, b) => (isPreview(a) - isPreview(b)) || (version(b) - version(a)) || a.localeCompare(b));
+        models = Array.from(new Set([...available.slice(0, 4), ...fallbackModels]));
       } catch (e) {
-        // ignore list errors and use fallback array
+        if (/api key|API_KEY|permission|denied/i.test(e.message)) throw e;
       }
 
-      let lastErr = null;
+      const errors = [];
       for (const modelName of models) {
         try {
           const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${encodeURIComponent(cfg.apiKey)}`;
-          const gemRes = await fetch(url, {
+          const gemRes = await fetchWithTimeout(url, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -569,20 +592,35 @@ app.post('/api/sketch/analyze', async (req, res) => {
                 responseMimeType: 'application/json'
               }
             })
-          });
-          const gemJson = await gemRes.json();
+          }, 90000);
+          const gemJson = await gemRes.json().catch(() => ({}));
           if (!gemRes.ok) {
-            throw new Error(gemJson.error?.message || `Gemini API 오류 (${gemRes.status})`);
+            const e = new Error(gemJson.error?.message || `Gemini API 오류 (${gemRes.status})`);
+            e.status = gemRes.status;
+            throw e;
           }
-          let rawText = gemJson.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
-          rawText = rawText.replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
-          parsed = JSON.parse(rawText);
+          const parts = gemJson.candidates?.[0]?.content?.parts || [];
+          let rawText = parts.filter(p => p.text && !p.thought).map(p => p.text).join('').trim();
+          if (!rawText) {
+            const reason = gemJson.candidates?.[0]?.finishReason || gemJson.promptFeedback?.blockReason || '빈 응답';
+            throw new Error(`AI가 결과를 돌려주지 않았습니다 (${reason})`);
+          }
+          parsed = extractJson(rawText);
+          console.log(`[sketch] Gemini 판독 성공: ${modelName}`);
           break;
         } catch (err) {
-          lastErr = err;
+          console.warn(`[sketch] ${modelName} 실패:`, err.message);
+          errors.push(err);
+          // 키 오류는 다른 모델로 바꿔도 동일하므로 즉시 중단
+          if (err.status === 400 && /api key/i.test(err.message)) break;
+          if (err.status === 401 || err.status === 403) break;
         }
       }
-      if (!parsed) throw lastErr || new Error('Gemini Vision 분석 실패');
+      if (!parsed) {
+        // "모델 없음(404)" 오류보다 실제 원인(키·할당량 등)을 우선 보여줌
+        const meaningful = errors.find(e => e.status && e.status !== 404) || errors[0];
+        throw meaningful || new Error('Gemini Vision 분석 실패');
+      }
     }
 
     const room = parsed.room || {};
