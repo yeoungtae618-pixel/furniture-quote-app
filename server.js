@@ -674,39 +674,7 @@ app.post('/api/sketch/ai-config', (req, res) => {
   });
 });
 
-app.post('/api/sketch/analyze', async (req, res) => {
-  try {
-    const { imageBase64, mimeType, apiKey: reqApiKey, provider: reqProvider } = req.body;
-    if (!imageBase64) {
-      return res.status(400).json({ success: false, message: '분석할 스케치 이미지 데이터가 없습니다.' });
-    }
-
-    let cfg = getAiVisionConfig();
-    if (!cfg.hasKey && reqApiKey && String(reqApiKey).trim()) {
-      cfg = {
-        hasKey: true,
-        provider: reqProvider === 'openai' ? 'openai' : 'gemini',
-        apiKey: String(reqApiKey).trim(),
-        source: 'request'
-      };
-    }
-    if (!cfg.hasKey) {
-      return res.status(400).json({
-        success: false,
-        needApiKey: true,
-        message: 'AI 비전 API 키가 설정되지 않았습니다. 상단의 [🔑 AI 인식 설정]에서 Gemini 또는 OpenAI API 키를 1회 등록해주세요.'
-      });
-    }
-
-    let cleanBase64 = imageBase64;
-    let detectedMime = mimeType || 'image/jpeg';
-    const dataUrlMatch = String(imageBase64).match(/^data:(image\/[a-zA-Z0-9+.-]+);base64,(.+)$/);
-    if (dataUrlMatch) {
-      detectedMime = dataUrlMatch[1];
-      cleanBase64 = dataUrlMatch[2];
-    }
-
-    const promptText = `당신은 대한민국 맞춤 가구·인테리어(피앙세가구) 30년 경력의 현장 실측 및 CAD 도면 설계 전문가입니다.
+const SKETCH_PROMPT = `당신은 대한민국 맞춤 가구·인테리어(피앙세가구) 30년 경력의 현장 실측 및 CAD 도면 설계 전문가입니다.
 첨부된 현장 손스케치/메모 사진 속의 손글씨 치수(mm/m/자), 기호, 가구 명칭, 공간 구획을 하나도 빠짐없이 정밀 판독하여 아래 JSON 형식으로만 반환하세요.
 
 [판독 규칙]
@@ -768,6 +736,126 @@ app.post('/api/sketch/analyze', async (req, res) => {
   ]
 }`;
 
+function normalizeSketchAnalysis(parsed) {
+  parsed = parsed || {};
+  const room = parsed.room || {};
+  const ceilH = parseInt(room.ceilingHeight, 10) || 2350;
+  const rawItems = Array.isArray(parsed.items) ? parsed.items : [];
+
+  const normalizedItems = rawItems.map((it, idx) => {
+    const cat = SKETCH_CAT_COLORS[it.category] ? it.category : 'storage';
+    const box = it.box || {};
+    return {
+      id: 'sk_ai_' + Date.now() + '_' + idx,
+      name: it.name || '인식된 가구',
+      category: cat,
+      type: cat === 'sink' ? 'sink_base' : (cat === 'tall' ? 'tall_pantry' : cat),
+      w: Math.max(100, parseInt(it.w, 10) || 900),
+      d: Math.max(50, parseInt(it.d, 10) || (cat === 'shoe_cabinet' ? 350 : 600)),
+      h: Math.max(100, parseInt(it.h, 10) || (cat === 'sink' ? 860 : ceilH)),
+      layout: ['I', 'L', 'R', 'U'].includes(it.layout) ? it.layout : 'I',
+      ...(cat === 'sink' ? {
+        hasUpper: it.hasUpper !== false,
+        upperH: parseInt(it.upperH, 10) || 700,
+        upperD: parseInt(it.upperD, 10) || 350,
+        midH: parseInt(it.midH, 10) || 650
+      } : {}),
+      sideLength: Math.max(0, parseInt(it.sideLength, 10) || 0),
+      x: Number.isFinite(it.x) ? Math.round(it.x) : null,
+      y: Number.isFinite(it.y) ? Math.round(it.y) : null,
+      rot: [0, 90, 180, 270].includes(it.rot) ? it.rot : 0,
+      uncertain: it.uncertain === true || !parseInt(it.w, 10),
+      color: SKETCH_CAT_COLORS[cat] || '#F1F5F9',
+      box: {
+        x: Math.min(90, Math.max(2, Number(box.x) || (15 + idx * 18))),
+        y: Math.min(90, Math.max(2, Number(box.y) || (20 + (idx % 2) * 30))),
+        w: Math.min(80, Math.max(10, Number(box.w) || 24)),
+        h: Math.min(80, Math.max(8, Number(box.h) || 18))
+      },
+      notes: it.notes || ''
+    };
+  });
+
+  return {
+    summary: parsed.summary || `${normalizedItems.length}개 가구/구역 판독 완료`,
+    room: {
+      name: room.name || '실측 현장 공간',
+      width: Math.max(1000, parseInt(room.width, 10) || 4500),
+      depth: Math.max(1000, parseInt(room.depth, 10) || 3500),
+      ceilingHeight: ceilH,
+      layoutType: room.layoutType || 'I'
+    },
+    items: normalizedItems
+  };
+}
+
+// AI 응답에서 JSON만 안전하게 꺼내기 (```json 코드블록, 앞뒤 설명문 대응)
+function extractJson(text) {
+  const t = String(text || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/i, '').trim();
+  try { return JSON.parse(t); } catch (e) {}
+  const a = t.indexOf('{'), b = t.lastIndexOf('}');
+  if (a >= 0 && b > a) return JSON.parse(t.slice(a, b + 1));
+  throw new Error('AI 응답을 해석하지 못했습니다');
+}
+
+function isLocationError(message) {
+  return /location is not supported|not available in your country|unsupported_country/i.test(String(message || ''));
+}
+
+// 서버(Render) 지역이 Gemini 미지원일 때: 로그인한 관리자 기기에서 직접 Gemini를 호출하도록 설정 전달
+// (/api 전체가 관리자 로그인 필요 → 키는 관리자에게만 전달됨)
+app.get('/api/sketch/direct-config', (req, res) => {
+  const cfg = getAiVisionConfig();
+  if (!cfg.hasKey || cfg.provider !== 'gemini') {
+    return res.status(400).json({ success: false, needApiKey: true, message: 'Gemini API 키가 설정되지 않았습니다.' });
+  }
+  res.set('Cache-Control', 'no-store');
+  res.json({ success: true, apiKey: cfg.apiKey, prompt: SKETCH_PROMPT });
+});
+
+// 기기에서 직접 받은 AI 결과를 서버와 같은 형식으로 정리
+app.post('/api/sketch/normalize', (req, res) => {
+  try {
+    res.json({ success: true, provider: 'gemini', analysis: normalizeSketchAnalysis(req.body && req.body.parsed) });
+  } catch (err) {
+    res.status(400).json({ success: false, message: 'AI 결과 정리 실패: ' + err.message });
+  }
+});
+
+app.post('/api/sketch/analyze', async (req, res) => {
+  try {
+    const { imageBase64, mimeType, apiKey: reqApiKey, provider: reqProvider } = req.body;
+    if (!imageBase64) {
+      return res.status(400).json({ success: false, message: '분석할 스케치 이미지 데이터가 없습니다.' });
+    }
+
+    let cfg = getAiVisionConfig();
+    if (!cfg.hasKey && reqApiKey && String(reqApiKey).trim()) {
+      cfg = {
+        hasKey: true,
+        provider: reqProvider === 'openai' ? 'openai' : 'gemini',
+        apiKey: String(reqApiKey).trim(),
+        source: 'request'
+      };
+    }
+    if (!cfg.hasKey) {
+      return res.status(400).json({
+        success: false,
+        needApiKey: true,
+        message: 'AI 비전 API 키가 설정되지 않았습니다. 상단의 [🔑 AI 인식 설정]에서 Gemini 또는 OpenAI API 키를 1회 등록해주세요.'
+      });
+    }
+
+    let cleanBase64 = imageBase64;
+    let detectedMime = mimeType || 'image/jpeg';
+    const dataUrlMatch = String(imageBase64).match(/^data:(image\/[a-zA-Z0-9+.-]+);base64,(.+)$/);
+    if (dataUrlMatch) {
+      detectedMime = dataUrlMatch[1];
+      cleanBase64 = dataUrlMatch[2];
+    }
+
+    const promptText = SKETCH_PROMPT;
+
     let parsed = null;
 
     if (cfg.provider === 'openai') {
@@ -798,7 +886,7 @@ app.post('/api/sketch/analyze', async (req, res) => {
         throw new Error(oaiJson.error?.message || 'OpenAI API 호출 오류');
       }
       const rawText = oaiJson.choices?.[0]?.message?.content || '{}';
-      parsed = JSON.parse(rawText);
+      parsed = extractJson(rawText);
     } else {
       // Gemini Vision (최신 gemini-3.8-flash 우선, 실패 시 사용 가능한 flash 모델 자동 조회)
       let models = ['gemini-3.8-flash', 'gemini-3.5-flash', 'gemini-3.5-flash-lite'];
@@ -847,74 +935,30 @@ app.post('/api/sketch/analyze', async (req, res) => {
           if (!gemRes.ok) {
             throw new Error(gemJson.error?.message || `Gemini API 오류 (${gemRes.status})`);
           }
-          let rawText = gemJson.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
-          rawText = rawText.replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
-          parsed = JSON.parse(rawText);
+          const parts = gemJson.candidates?.[0]?.content?.parts || [];
+          const rawText = parts.filter(p => p.text && !p.thought).map(p => p.text).join('').trim();
+          if (!rawText) throw new Error('AI가 결과를 돌려주지 않았습니다 (' + (gemJson.candidates?.[0]?.finishReason || '빈 응답') + ')');
+          parsed = extractJson(rawText);
           break;
         } catch (err) {
-          lastErr = err;
+          // 지역 제한은 모델을 바꿔도 같으므로 즉시 중단, 그 외에는 '모델 없음'보다 실제 원인을 남김
+          if (!lastErr || !/not found|is not supported for generateContent/i.test(err.message)) lastErr = err;
+          if (isLocationError(err.message)) break;
         }
       }
       if (!parsed) throw lastErr || new Error('Gemini Vision 분석 실패');
     }
 
-    const room = parsed.room || {};
-    const ceilH = parseInt(room.ceilingHeight, 10) || 2350;
-    const rawItems = Array.isArray(parsed.items) ? parsed.items : [];
-
-    const normalizedItems = rawItems.map((it, idx) => {
-      const cat = SKETCH_CAT_COLORS[it.category] ? it.category : 'storage';
-      const box = it.box || {};
-      return {
-        id: 'sk_ai_' + Date.now() + '_' + idx,
-        name: it.name || '인식된 가구',
-        category: cat,
-        type: cat === 'sink' ? 'sink_base' : (cat === 'tall' ? 'tall_pantry' : cat),
-        w: Math.max(100, parseInt(it.w, 10) || 900),
-        d: Math.max(50, parseInt(it.d, 10) || (cat === 'shoe_cabinet' ? 350 : 600)),
-        h: Math.max(100, parseInt(it.h, 10) || (cat === 'sink' ? 860 : ceilH)),
-        layout: ['I', 'L', 'R', 'U'].includes(it.layout) ? it.layout : 'I',
-        ...(cat === 'sink' ? {
-          hasUpper: it.hasUpper !== false,
-          upperH: parseInt(it.upperH, 10) || 700,
-          upperD: parseInt(it.upperD, 10) || 350,
-          midH: parseInt(it.midH, 10) || 650
-        } : {}),
-        sideLength: Math.max(0, parseInt(it.sideLength, 10) || 0),
-        x: Number.isFinite(it.x) ? Math.round(it.x) : null,
-        y: Number.isFinite(it.y) ? Math.round(it.y) : null,
-        rot: [0, 90, 180, 270].includes(it.rot) ? it.rot : 0,
-        uncertain: it.uncertain === true || !parseInt(it.w, 10),
-        color: SKETCH_CAT_COLORS[cat] || '#F1F5F9',
-        box: {
-          x: Math.min(90, Math.max(2, Number(box.x) || (15 + idx * 18))),
-          y: Math.min(90, Math.max(2, Number(box.y) || (20 + (idx % 2) * 30))),
-          w: Math.min(80, Math.max(10, Number(box.w) || 24)),
-          h: Math.min(80, Math.max(8, Number(box.h) || 18))
-        },
-        notes: it.notes || ''
-      };
-    });
-
     res.json({
       success: true,
       provider: cfg.provider,
-      analysis: {
-        summary: parsed.summary || `${normalizedItems.length}개 가구/구역 판독 완료`,
-        room: {
-          name: room.name || '실측 현장 공간',
-          width: Math.max(1000, parseInt(room.width, 10) || 4500),
-          depth: Math.max(1000, parseInt(room.depth, 10) || 3500),
-          ceilingHeight: ceilH,
-          layoutType: room.layoutType || 'I'
-        },
-        items: normalizedItems
-      }
+      analysis: normalizeSketchAnalysis(parsed)
     });
   } catch (err) {
     console.error('Sketch AI analyze error:', err);
     res.status(500).json({
       success: false,
+      locationBlocked: isLocationError(err.message),
       message: '스케치 AI 판독 중 오류가 발생했습니다: ' + err.message
     });
   }

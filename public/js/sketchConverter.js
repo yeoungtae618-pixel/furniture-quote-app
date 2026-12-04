@@ -514,6 +514,7 @@
   function cancelRead(job) {
     job.cancelled = true;
     if (job.xhr) job.xhr.abort();
+    if (job.directAbort) job.directAbort();
     closeRead(job);
     setReadBadge('판독을 취소했습니다.', '#B45309');
   }
@@ -575,6 +576,62 @@
     });
   }
 
+  function extractJsonText(text) {
+    const t = String(text || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/i, '').trim();
+    try { return JSON.parse(t); } catch (e) {}
+    const a = t.indexOf('{'), b = t.lastIndexOf('}');
+    if (a >= 0 && b > a) return JSON.parse(t.slice(a, b + 1));
+    throw new Error('AI 응답을 해석하지 못했습니다');
+  }
+
+  /**
+   * 서버(Render) 지역이 Gemini 미지원일 때: 이 기기(한국)에서 Gemini를 직접 호출
+   */
+  async function analyzeDirectFromDevice(job, imageBase64) {
+    const cfgRes = await fetch('/api/sketch/direct-config', { cache: 'no-store' });
+    if (cfgRes.status === 401) throw new Error('로그인이 풀렸습니다. 새로고침 후 다시 로그인해주세요.');
+    const cfg = await cfgRes.json();
+    if (!cfg.success) return cfg;
+    const m = String(imageBase64).match(/^data:(image\/[a-zA-Z0-9+.-]+);base64,(.+)$/);
+    if (!m) throw new Error('이미지 형식 오류');
+    const keyQ = encodeURIComponent(cfg.apiKey);
+    const models = ['gemini-2.5-flash', 'gemini-flash-latest'];
+    const body = JSON.stringify({
+      contents: [{ role: 'user', parts: [
+        { text: cfg.prompt },
+        { inlineData: { mimeType: m[1], data: m[2] } }
+      ] }],
+      generationConfig: { temperature: 0.1, responseMimeType: 'application/json' }
+    });
+    let lastErr = null;
+    for (const model of models) {
+      if (job.cancelled) throw new Error('취소됨');
+      try {
+        const ctrl = new AbortController();
+        job.directAbort = () => ctrl.abort();
+        const timer = setTimeout(() => ctrl.abort(), 90000);
+        const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${keyQ}`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body, signal: ctrl.signal
+        }).finally(() => clearTimeout(timer));
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(j.error?.message || `Gemini 오류 (${r.status})`);
+        const parts = j.candidates?.[0]?.content?.parts || [];
+        const text = parts.filter(p => p.text && !p.thought).map(p => p.text).join('');
+        if (!text) throw new Error('AI가 결과를 돌려주지 않았습니다');
+        const normRes = await fetch('/api/sketch/normalize', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ parsed: extractJsonText(text) })
+        });
+        return await normRes.json();
+      } catch (e) {
+        if (e.name === 'AbortError') e = new Error(job.cancelled ? '취소됨' : '응답이 너무 오래 걸립니다.');
+        if (!lastErr || !/not found/i.test(e.message)) lastErr = e;
+      }
+    }
+    throw lastErr || new Error('기기 직접 판독 실패');
+  }
+
   async function analyzeCurrentImageWithAI() {
     if (!currentSketch.imageSrc) {
       alert('먼저 분석할 스케치 사진을 업로드해주세요.');
@@ -596,8 +653,14 @@
       const imageBase64 = await toBase64DataUrl(currentSketch.imageSrc);
       if (job.cancelled) return;
       readStep(job, 1, '0%');
-      const data = await sendSketch(job, { imageBase64 });
+      let data = await sendSketch(job, { imageBase64 });
       if (job.cancelled) return;
+      // 서버 지역이 Gemini 미지원 → 이 기기에서 직접 판독
+      if (data && !data.success && (data.locationBlocked || /location is not supported/i.test(data.message || ''))) {
+        readStep(job, 2, '기기에서 직접 판독');
+        data = await analyzeDirectFromDevice(job, imageBase64);
+        if (job.cancelled) return;
+      }
       if (!data.success || !data.analysis) {
         const message = data.message || '사진을 읽지 못했습니다.';
         failRead(job, message, data.needApiKey || /API key/i.test(message));
