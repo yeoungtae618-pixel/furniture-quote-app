@@ -857,6 +857,7 @@ app.post('/api/sketch/analyze', async (req, res) => {
     const promptText = SKETCH_PROMPT;
 
     let parsed = null;
+    let usedModel = cfg.provider === 'openai' ? 'gpt-4o' : '';
 
     if (cfg.provider === 'openai') {
       const oaiRes = await fetch('https://api.openai.com/v1/chat/completions', {
@@ -939,6 +940,7 @@ app.post('/api/sketch/analyze', async (req, res) => {
           const rawText = parts.filter(p => p.text && !p.thought).map(p => p.text).join('').trim();
           if (!rawText) throw new Error('AI가 결과를 돌려주지 않았습니다 (' + (gemJson.candidates?.[0]?.finishReason || '빈 응답') + ')');
           parsed = extractJson(rawText);
+          usedModel = modelName;
           break;
         } catch (err) {
           // 지역 제한은 모델을 바꿔도 같으므로 즉시 중단, 그 외에는 '모델 없음'보다 실제 원인을 남김
@@ -952,6 +954,7 @@ app.post('/api/sketch/analyze', async (req, res) => {
     res.json({
       success: true,
       provider: cfg.provider,
+      model: usedModel,
       analysis: normalizeSketchAnalysis(parsed)
     });
   } catch (err) {

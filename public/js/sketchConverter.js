@@ -587,6 +587,31 @@
   /**
    * 서버(Render) 지역이 Gemini 미지원일 때: 이 기기(한국)에서 Gemini를 직접 호출
    */
+  /**
+   * 구글에 '지금 쓸 수 있는 모델 목록'을 물어보고 가장 최신 모델부터 시도
+   * (모델 이름을 코드에 고정하지 않아서 구글이 구버전을 없애도 계속 동작)
+   */
+  async function pickGeminiModels(keyQ) {
+    const fallback = ['gemini-flash-latest', 'gemini-pro-latest'];
+    try {
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?pageSize=200&key=${keyQ}`);
+      if (!r.ok) return fallback;
+      const j = await r.json();
+      const names = (j.models || [])
+        .filter(m => (m.supportedGenerationMethods || []).includes('generateContent'))
+        .map(m => m.name.replace(/^models\//, ''))
+        .filter(n => /^gemini-\d/.test(n) && /flash|pro/.test(n))
+        .filter(n => !/lite|tts|audio|image|live|embedding|robotics|computer|thinking|exp|learnlm/i.test(n));
+      const version = n => parseFloat((n.match(/^gemini-(\d+(?:\.\d+)?)/) || [])[1] || '0');
+      const isPreview = n => /preview/i.test(n) ? 1 : 0;
+      // 최신 버전 우선 → 같은 버전이면 정식판 우선 → 빠른 flash 우선
+      names.sort((a, b) => (version(b) - version(a)) || (isPreview(a) - isPreview(b)) || ((/flash/.test(b) ? 1 : 0) - (/flash/.test(a) ? 1 : 0)));
+      return Array.from(new Set([...names.slice(0, 3), ...fallback]));
+    } catch (e) {
+      return fallback;
+    }
+  }
+
   async function analyzeDirectFromDevice(job, imageBase64) {
     const cfgRes = await fetch('/api/sketch/direct-config', { cache: 'no-store' });
     if (cfgRes.status === 401) throw new Error('로그인이 풀렸습니다. 새로고침 후 다시 로그인해주세요.');
@@ -595,7 +620,7 @@
     const m = String(imageBase64).match(/^data:(image\/[a-zA-Z0-9+.-]+);base64,(.+)$/);
     if (!m) throw new Error('이미지 형식 오류');
     const keyQ = encodeURIComponent(cfg.apiKey);
-    const models = ['gemini-2.5-flash', 'gemini-flash-latest'];
+    const models = await pickGeminiModels(keyQ);
     const body = JSON.stringify({
       contents: [{ role: 'user', parts: [
         { text: cfg.prompt },
@@ -623,7 +648,9 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ parsed: extractJsonText(text) })
         });
-        return await normRes.json();
+        const norm = await normRes.json();
+        norm.model = model;
+        return norm;
       } catch (e) {
         if (e.name === 'AbortError') e = new Error(job.cancelled ? '취소됨' : '응답이 너무 오래 걸립니다.');
         if (!lastErr || !/not found/i.test(e.message)) lastErr = e;
@@ -679,7 +706,7 @@
         return;
       }
       readStep(job, 4);
-      const text = `품목 ${count}개` + (doubt ? `, 확인 필요 ${doubt}개` : '');
+      const text = `품목 ${count}개` + (doubt ? `, 확인 필요 ${doubt}개` : '') + (data.model ? ` · AI: ${data.model}` : '');
       job.box.querySelector('.read-card').classList.add('finished');
       job.box.querySelector('.read-bar').classList.remove('waiting');
       job.box.querySelector('.read-bar').firstElementChild.style.width = '100%';
