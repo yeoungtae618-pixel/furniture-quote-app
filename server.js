@@ -842,7 +842,7 @@ app.post('/api/sketch/analyze', async (req, res) => {
       return res.status(400).json({
         success: false,
         needApiKey: true,
-        message: 'AI 비전 API 키가 설정되지 않았습니다. 상단의 [🔑 AI 인식 설정]에서 Gemini 또는 OpenAI API 키를 1회 등록해주세요.'
+        message: 'AI 키가 설정되지 않았습니다. Render → Environment에 GEMINI_API_KEY를 등록해주세요.'
       });
     }
 

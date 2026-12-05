@@ -539,13 +539,6 @@
       closeRead(job);
       analyzeCurrentImageWithAI();
     }]];
-    if (needKey) {
-      list.unshift(['AI 키 설정', () => {
-        closeRead(job);
-        document.getElementById('sketch-ai-config-panel').style.display = 'block';
-        document.getElementById('sketch-ai-apikey').focus();
-      }]);
-    }
     list.push(['닫기', () => closeRead(job)]);
     readButtons(job, list);
   }
@@ -1286,25 +1279,8 @@
             <button type="button" class="btn-primary btn-sm" onclick="document.getElementById('sketch-file-input').click()" style="font-weight:700;">
               사진 업로드 / 촬영
             </button>
-            <button type="button" class="btn-outline btn-sm" id="btn-toggle-ai-config" style="font-weight:600;">
-              AI 키 설정
-            </button>
             <button type="button" class="btn-outline btn-sm" id="btn-sketch-reset-all" style="color:#EF4444; border-color:#FCA5A5;">
               초기화
-            </button>
-          </div>
-        </div>
-
-        <!-- AI 비전 API 키 설정 패널 (접이식) -->
-        <div id="sketch-ai-config-panel" style="display:none; margin-top:12px; padding:12px; background:#FFFBEB; border:1px solid #FDE68A; border-radius:8px;">
-          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
-            <select id="sketch-ai-provider" class="form-control" style="width:140px; font-size:12px;">
-              <option value="gemini">Gemini Vision</option>
-              <option value="openai">OpenAI GPT-4o</option>
-            </select>
-            <input type="password" id="sketch-ai-apikey" class="form-control" placeholder="API 키 입력 (AIzaSy... 또는 sk-...)" style="flex:1; min-width:200px; font-size:12px;">
-            <button type="button" class="btn-primary btn-sm" id="btn-save-ai-config" style="font-weight:700;">
-              저장 & 판독
             </button>
           </div>
         </div>
