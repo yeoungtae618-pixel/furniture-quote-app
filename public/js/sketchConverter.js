@@ -1010,7 +1010,8 @@
     drawPlans();
     placeViewer('sketch');
     setTimeout(() => {
-      document.getElementById('btn-viewmode-fullhouse').click();
+      const singleBtn = document.querySelector('[data-viewmode="3d"]');
+      if (singleBtn) singleBtn.click();
       document.getElementById('sketch-result').scrollIntoView({ behavior: 'smooth' });
     }, 150);
   }
@@ -1165,8 +1166,8 @@
     if (typeof window.switchView === 'function') {
       window.switchView('studio');
       setTimeout(() => {
-        const fullHouseBtn = document.getElementById('btn-viewmode-fullhouse');
-        if (fullHouseBtn) fullHouseBtn.click();
+        const singleBtn = document.querySelector('[data-viewmode="3d"]');
+        if (singleBtn) singleBtn.click();
 
         if (window.showToast) {
           window.showToast(`현장 스케치의 ${currentSketch.items.length}개 가구가 3D 시뮬레이션으로 즉시 모델링되었습니다!`);
