@@ -1141,6 +1141,7 @@
       st.selectedDoor = cur.selectedDoor;
       st.sketchPlan = JSON.parse(JSON.stringify({ room, items: currentSketch.items }));
       window.fianceApp.refresh();
+      if (st.editingQuoteId && window.CustomerHub) window.CustomerHub.saveSketch(st.editingQuoteId, st.sketchPlan);
     } finally {
       syncing = false;
     }

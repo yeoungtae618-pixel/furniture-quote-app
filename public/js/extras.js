@@ -1,5 +1,5 @@
 /**
- * extras.js - 수주 관리, 스케치 도면, 문자 설정, 산출식 요약
+ * extras.js - 스케치 도면, 문자 설정, 산출식 요약, 작업 자동 저장
  */
 (function (){
   const esc = v => String(v === undefined || v === null ? '' : v).replace(/[&<>"']/g, ch => '&#' + ch.charCodeAt(0) + ';');
@@ -117,143 +117,6 @@
   window.SketchPlan = { place, plan, elevations };
 
   // ---------------------------------------------------------------
-  // 수주 및 고객 관리
-  // ---------------------------------------------------------------
-  const STATUS = { pending: '견적 대기', signed: '계약 완료', paid: '입금 완료' };
-  let orders = [];
-  let editing = null;
-
-  function openForm(q) {
-    editing = q || null;
-    const box = document.getElementById('order-form');
-    const cust = q ? q.customer : {};
-    const price = q ? q.pricing || {} : {};
-    const lock = q && q.status !== 'pending' ? 'disabled' : '';
-    const input = (id, label, val, type, extra) => `<label class="field-label">${label}<input id="of-${id}" type="${type || 'text'}" class="input-control" value="${esc(val)}" ${extra || ''}></label>`;
-    box.innerHTML = `<div class="card-header"><div class="card-title">${q ? '고객 정보 수정' : '수기 등록'}</div></div>
-      <div class="card-body"><div class="order-form-grid">
-        ${input('name', '고객명', cust.name)}${input('phone', '휴대전화', cust.phone, 'tel')}
-        ${input('address', '시공 주소', cust.address)}${input('site', '현장명', q && q.siteName)}
-        ${input('rep', '담당자', q && q.repName)}${input('date', '실측일', q && q.measureDate, 'date')}
-        ${input('total', '총 금액', price.totalPrice || '', 'number', lock)}${input('deposit', '계약금', price.depositPrice || '', 'number', lock)}
-        <label class="field-label">상태<select id="of-status" class="input-control">${Object.keys(STATUS).map(k => `<option value="${k}" ${q && q.status === k ? 'selected' : ''}>${STATUS[k]}</option>`).join('')}</select></label>
-      </div>
-      <label class="field-label">메모<textarea id="of-memo" class="input-control" rows="3">${esc(q && q.memo)}</textarea></label>
-      <div class="order-actions"><button type="button" class="btn-primary btn-sm" id="of-save">저장</button><button type="button" class="btn-outline btn-sm" id="of-cancel">닫기</button></div></div>`;
-    box.style.display = 'block';
-    document.getElementById('of-cancel').onclick = () => { box.style.display = 'none'; };
-    document.getElementById('of-save').onclick = saveForm;
-    box.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  }
-
-  async function saveForm() {
-    const val = id => document.getElementById('of-' + id).value.trim();
-    if (!val('name')) return alert('고객명을 입력하세요.');
-    const btn = document.getElementById('of-save');
-    btn.disabled = true;
-    const data = {
-      customerName: val('name'), customerPhone: val('phone'), customerAddress: val('address'),
-      siteName: val('site'), repName: val('rep'), measureDate: val('date'), memo: val('memo'), status: val('status')
-    };
-    try {
-      const old = editing ? editing.pricing || {} : {};
-      const total = Math.max(0, Number(val('total')) || 0);
-      const deposit = Math.max(0, Number(val('deposit')) || 0);
-      if (!editing || total !== (old.totalPrice || 0) || deposit !== (old.depositPrice || 0)) {
-        data.pricing = { ...old, totalPrice: total, depositPrice: deposit, balancePrice: Math.max(0, total - deposit) };
-        data.orderGrandTotal = total;
-        data.orderGrandDeposit = deposit;
-      }
-      if (editing) {
-        await api('/api/quotes/' + editing.id, 'PATCH', data);
-      } else {
-        const made = await api('/api/quotes', 'POST', { ...data, source: 'manual', spec: {} });
-        if (data.status !== 'pending') await api('/api/quotes/' + made.quote.id, 'PATCH', { status: data.status });
-      }
-      document.getElementById('order-form').style.display = 'none';
-      toast('저장했습니다.');
-      await renderOrders();
-    } catch (err) {
-      alert(err.message);
-    } finally {
-      btn.disabled = false;
-    }
-  }
-
-  async function openFull(id) {
-    return (await api('/api/quotes/' + id)).quote;
-  }
-
-  function drawOrders() {
-    const list = document.getElementById('orders-list');
-    const key = (document.getElementById('orders-search').value || '').trim();
-    const shown = orders.filter(q => !key || [q.customer.name, q.customer.phone, q.customer.address, q.siteName].join(' ').includes(key));
-    list.innerHTML = shown.length ? '' : '<div class="card" style="padding:24px; text-align:center;">등록된 내역이 없습니다.</div>';
-    shown.forEach(q => {
-      const hasDrawing = Array.isArray(q.items) && q.items.length > 0;
-      const el = document.createElement('div');
-      el.className = 'card order-row';
-      el.innerHTML = `<div><strong>${esc(q.customer.name)}</strong> <span class="badge badge-${esc(q.status)}">${STATUS[q.status] || ''}</span>
-          <div class="order-sub">${esc(q.customer.phone || '-')} · ${esc(q.siteName || q.customer.address || '-')}</div>
-          <div class="order-sub">${q.measureDate ? '실측 ' + esc(q.measureDate) + ' · ' : ''}${esc(q.repName || '')} ${hasDrawing ? q.items.length + '개 품목' : '도면 없음'}</div>
-          ${q.memo ? `<div class="order-sub">${esc(q.memo)}</div>` : ''}</div>
-        <div class="order-price"><strong>${won(q.pricing && q.pricing.totalPrice)}</strong><div class="order-sub">계약금 ${won(q.pricing && q.pricing.depositPrice)}</div></div>
-        <div class="order-actions">
-          <button type="button" class="btn-primary btn-sm" data-a="studio">${hasDrawing ? '도면 열기' : '도면 설계 시작'}</button>
-          <button type="button" class="btn-outline btn-sm" data-a="field">실측</button>
-          <button type="button" class="btn-outline btn-sm" data-a="edit">수정</button>
-          ${hasDrawing ? '<button type="button" class="btn-outline btn-sm" data-a="view">계약서</button><button type="button" class="btn-outline btn-sm" data-a="sms">문자</button>' : ''}
-          ${q.status !== 'paid' ? '<button type="button" class="btn-outline btn-sm" data-a="paid">입금확인</button>' : ''}
-          <button type="button" class="btn-outline btn-sm" data-a="del">삭제</button>
-        </div>`;
-      const act = {
-        studio: async () => window.fianceApp.linkOrder(await openFull(q.id), 'studio'),
-        field: async () => window.fianceApp.linkOrder(await openFull(q.id), 'field'),
-        edit: () => openForm(q),
-        view: () => window.open('/viewer.html?id=' + encodeURIComponent(q.id), '_blank'),
-        sms: async () => window.fianceApp.openLinkResultModal(await openFull(q.id), location.hostname, location.port),
-        paid: async () => {
-          if (!confirm(`${q.customer.name} 계약금 입금을 확인할까요?`)) return;
-          await api(`/api/quotes/${q.id}/payment`, 'POST', {});
-          await renderOrders();
-        },
-        del: async () => {
-          if (!confirm(`${q.customer.name} 내역을 삭제할까요? 되돌릴 수 없습니다.`)) return;
-          await api('/api/quotes/' + q.id, 'DELETE');
-          if (window.state.editingQuoteId === q.id) window.fianceApp.unlink();
-          await renderOrders();
-        }
-      };
-      el.querySelectorAll('[data-a]').forEach(b => {
-        b.onclick = async () => {
-          try {
-            await act[b.dataset.a]();
-          } catch (err) {
-            alert(err.message);
-          }
-        };
-      });
-      list.appendChild(el);
-    });
-  }
-
-  async function renderOrders() {
-    try {
-      const data = await api('/api/quotes');
-      orders = data.quotes;
-      const set = (id, t) => { document.getElementById(id).innerText = t; };
-      set('kpi-total', data.stats.totalCount + '건');
-      set('kpi-signed', data.stats.signedCount + '건');
-      set('kpi-paid', data.stats.paidCount + '건');
-      set('kpi-revenue', won(data.stats.totalRevenue));
-      drawOrders();
-    } catch (err) {
-      toast(err.message);
-    }
-  }
-  window.renderOrders = renderOrders;
-
-  // ---------------------------------------------------------------
   // 문자 발송 설정
   // ---------------------------------------------------------------
   async function loadSmsConfig() {
@@ -336,8 +199,6 @@
   }
 
   document.addEventListener('DOMContentLoaded', () => {
-    document.getElementById('btn-order-manual').onclick = () => openForm(null);
-    document.getElementById('orders-search').oninput = drawOrders;
     bindSms();
     document.querySelectorAll('[data-nav="company"]').forEach(b => b.addEventListener('click', loadSmsConfig));
     setupFormula();
@@ -418,7 +279,7 @@
           window.fianceApp.showLinked(json.quote);
         }
       }
-      if (d.view && d.view !== 'studio') window.switchView(d.view);
+      window.switchView(d.view || 'orders');
     } catch (err) {
       console.error('작업 복원 실패:', err);
       toast('저장된 작업을 불러오지 못했습니다. 새로고침해주세요.');

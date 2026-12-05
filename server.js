@@ -352,6 +352,47 @@ app.delete('/api/doors/:id', (req, res) => {
   res.json({ success: true, doors });
 });
 
+// ===================================================
+// 고객 건 진행 단계
+// 상담 → 실측(사진 도면) → 견적 → 계약 → 계약금 → 시공 → 잔금 → 완료 / 옆길: 보류, 미진행
+// ===================================================
+const STAGE_FLOW = ['lead', 'measure', 'quote', 'contract', 'deposit', 'install', 'balance', 'done'];
+const STAGE_SIDE = ['hold', 'drop'];
+const STAGE_ALL = [...STAGE_FLOW, ...STAGE_SIDE];
+
+function hasQuote(q) {
+  const total = Number(q.orderGrandTotal || (q.pricing && q.pricing.totalPrice) || 0);
+  return Array.isArray(q.items) && q.items.length > 0 && q.source !== 'manual' && total > 0;
+}
+
+// 예전 자료(단계 없음)는 계약 상태와 내용으로 단계를 추정
+function stageOf(q) {
+  if (STAGE_ALL.includes(q.stage)) return q.stage;
+  if (q.status === 'paid') return 'deposit';
+  if (q.status === 'signed') return 'contract';
+  if (hasQuote(q)) return 'quote';
+  if (q.sketch) return 'measure';
+  return 'lead';
+}
+
+function setStage(q, stage, note) {
+  const now = new Date().toISOString();
+  q.stage = stage;
+  q.stageAt = now;
+  q.history = Array.isArray(q.history) ? q.history : [];
+  q.history.push({ stage, at: now, note: note || '' });
+}
+
+// 자동 진행: 앞 단계일 때만 앞으로 (보류·미진행 중이면 다시 흐름으로 복귀)
+function advanceStage(q, stage, note) {
+  const cur = stageOf(q);
+  if (STAGE_SIDE.includes(cur) || STAGE_FLOW.indexOf(cur) < STAGE_FLOW.indexOf(stage)) setStage(q, stage, note);
+}
+
+function withStage(q) {
+  return { ...q, stage: stageOf(q) };
+}
+
 // 3. 견적 목록 및 통계
 app.get('/api/quotes', (req, res) => {
   const quotes = readJson(QUOTES_FILE, []);
@@ -362,10 +403,13 @@ app.get('/api/quotes', (req, res) => {
     .filter(q => q.status === 'paid' || q.status === 'signed')
     .reduce((sum, q) => sum + (q.pricing?.totalPrice || 0), 0);
 
+  const stageCounts = {};
+  STAGE_ALL.forEach(st => { stageCounts[st] = 0; });
+  quotes.forEach(q => { stageCounts[stageOf(q)] += 1; });
   res.json({
     success: true,
-    stats: { totalCount, signedCount, paidCount, totalRevenue },
-    quotes: quotes.slice().reverse()
+    stats: { totalCount, signedCount, paidCount, totalRevenue, stageCounts },
+    quotes: quotes.slice().reverse().map(withStage)
   });
 });
 
@@ -377,7 +421,7 @@ app.get('/api/quotes/:id', (req, res) => {
     return res.status(404).json({ success: false, message: '견적서를 찾을 수 없습니다.' });
   }
   const settings = { ...DEFAULT_SETTINGS, ...readJson(SETTINGS_FILE, DEFAULT_SETTINGS) };
-  res.json({ success: true, quote, settings: publicSettings(settings) });
+  res.json({ success: true, quote: withStage(quote), settings: publicSettings(settings) });
 });
 
 // 5. 신규 견적 저장
@@ -404,15 +448,19 @@ app.post('/api/quotes', (req, res) => {
       repName: req.body.repName || '',
       measureDate: req.body.measureDate || '',
       sketch: req.body.sketch || null,
-      source: req.body.source === 'manual' ? 'manual' : 'drawing'
+      source: req.body.source === 'manual' ? 'manual' : 'drawing',
+      installDate: req.body.installDate || '',
+      history: []
     };
+    const firstStage = hasQuote(newQuote) ? 'quote' : (newQuote.sketch ? 'measure' : 'lead');
+    setStage(newQuote, firstStage, '등록');
 
     quotes.push(newQuote);
     writeJson(QUOTES_FILE, quotes);
 
     res.json({
       success: true,
-      quote: newQuote,
+      quote: withStage(newQuote),
       localIp: getLocalIpAddress(),
       port: PORT
     });
@@ -435,14 +483,32 @@ app.patch('/api/quotes/:id', (req, res) => {
   Object.keys(fieldMap).forEach(k => {
     if (b[k] !== undefined) quote.customer[fieldMap[k]] = String(b[k]).trim();
   });
-  ['memo', 'siteName', 'repName', 'measureDate', ...contractKeys].forEach(k => {
+  ['memo', 'siteName', 'repName', 'measureDate', 'installDate', 'holdUntil', 'dropReason', 'asMemo', ...contractKeys].forEach(k => {
     if (b[k] !== undefined) quote[k] = b[k];
   });
   if (b.items !== undefined) quote.source = 'drawing';
   if (['pending', 'signed', 'paid'].includes(b.status)) quote.status = b.status;
+
+  // 자동 진행: 사진 도면 저장 → 실측, 견적 저장 → 견적
+  if (b.sketch) advanceStage(quote, 'measure', '사진 도면');
+  if (b.items !== undefined && hasQuote(quote)) advanceStage(quote, 'quote', '견적 작성');
+
+  // 직접 단계 변경 (앞·뒤 모두 가능)
+  if (b.stage !== undefined) {
+    if (!STAGE_ALL.includes(b.stage)) return res.status(400).json({ success: false, message: '알 수 없는 단계입니다.' });
+    const now = new Date().toISOString();
+    if (b.stage === 'contract' && quote.status === 'pending') { quote.status = 'signed'; quote.signedAt = quote.signedAt || now; }
+    if (['deposit', 'install', 'balance', 'done'].includes(b.stage) && quote.status !== 'paid') { quote.status = 'paid'; quote.paidAt = quote.paidAt || now; }
+    if (b.stage === 'balance' || b.stage === 'done') quote.balancePaidAt = quote.balancePaidAt || now;
+    if (b.stage === 'done') quote.completedAt = quote.completedAt || now;
+    if (stageOf(quote) !== b.stage) setStage(quote, b.stage, b.stageNote);
+  }
+  // 시공일을 잡으면 시공 단계로
+  if (b.installDate && ['contract', 'deposit'].includes(stageOf(quote))) advanceStage(quote, 'install', '시공일 ' + b.installDate);
+
   quote.updatedAt = new Date().toISOString();
   writeJson(QUOTES_FILE, quotes);
-  res.json({ success: true, quote });
+  res.json({ success: true, quote: withStage(quote) });
 });
 
 // 문자 발송 (솔라피)
@@ -490,11 +556,29 @@ app.post('/api/sms/send', async (req, res) => {
   }
 });
 
+// 고객 건별 현장 사진 (목록이 무거워지지 않도록 따로 저장)
+const photoFile = id => path.join(DATA_DIR, 'photo_' + String(id).replace(/[^A-Za-z0-9-]/g, '') + '.json');
+
+app.get('/api/quotes/:id/photo', (req, res) => {
+  const saved = readJson(photoFile(req.params.id), { src: '' });
+  res.json({ success: true, src: saved.src || '' });
+});
+
+app.put('/api/quotes/:id/photo', (req, res) => {
+  const quotes = readJson(QUOTES_FILE, []);
+  if (!quotes.some(q => q.id === req.params.id)) return res.status(404).json({ success: false, message: '고객을 찾을 수 없습니다.' });
+  const src = String((req.body && req.body.src) || '');
+  if (src && !/^data:image\/(jpeg|png|webp);base64,/.test(src)) return res.status(400).json({ success: false, message: '사진 형식 오류' });
+  writeJson(photoFile(req.params.id), { src });
+  res.json({ success: true });
+});
+
 // 6. 견적 삭제 (관리자용)
 app.delete('/api/quotes/:id', (req, res) => {
   let quotes = readJson(QUOTES_FILE, []);
   quotes = quotes.filter(q => q.id !== req.params.id);
   writeJson(QUOTES_FILE, quotes);
+  writeJson(photoFile(req.params.id), { src: '' });
   res.json({ success: true });
 });
 
@@ -507,6 +591,7 @@ app.post('/api/quotes/:id/sign', (req, res) => {
   quotes[idx].status = 'signed';
   quotes[idx].signedAt = new Date().toISOString();
   quotes[idx].signatureImage = req.body.signature;
+  advanceStage(quotes[idx], 'contract', '고객 서명');
   writeJson(QUOTES_FILE, quotes);
 
   res.json({ success: true, quote: quotes[idx] });
@@ -520,7 +605,8 @@ app.post('/api/quotes/:id/payment', (req, res) => {
 
   quotes[idx].status = 'paid';
   quotes[idx].paidAt = new Date().toISOString();
-  quotes[idx].depositAmount = req.body.depositAmount || quotes[idx].pricing.depositPrice;
+  quotes[idx].depositAmount = req.body.depositAmount || (quotes[idx].pricing && quotes[idx].pricing.depositPrice) || 0;
+  advanceStage(quotes[idx], 'deposit', '계약금 입금');
   writeJson(QUOTES_FILE, quotes);
 
   res.json({ success: true, quote: quotes[idx] });
