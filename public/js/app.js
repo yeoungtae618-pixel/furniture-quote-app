@@ -451,7 +451,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       const badgeEl = document.getElementById('badge-current-cat');
       if (badgeEl) badgeEl.innerText = `${curCat.icon} ${activeItem.name}`;
       const titleEl = document.getElementById('label-active-cat-title');
-      if (titleEl) titleEl.innerText = `0. 맞춤 품목: ${activeItem.name} (${curCat.name})`;
+      if (titleEl) titleEl.innerText = activeItem.name;
     }
   }
 
@@ -562,7 +562,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     const modal = document.getElementById('modal-add-category');
     if (modal) modal.style.display = 'none';
-    showToast(`신규 품목 [${itemName}]이(가) 발주 목록에 추가되었습니다.`);
+    showToast(`${itemName} 추가됨`);
   }
 
   function changeCurrentItemCategory(categoryId) {
@@ -589,7 +589,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     const modal = document.getElementById('modal-add-category');
     if (modal) modal.style.display = 'none';
-    showToast(`현재 가구 품목이 [${catMeta.name}](으)로 변경되었습니다.`);
+    showToast(`${catMeta.name}(으)로 변경됨`);
   }
 
   function deleteOrderItem(index) {
@@ -625,7 +625,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     const modalTitle = modal.querySelector('.modal-title');
     if (modalTitle) {
-      modalTitle.innerText = mode === 'add' ? '신규 맞춤 가구 품목 추가' : '맞춤 가구 종류 변경';
+      modalTitle.innerText = mode === 'add' ? '품목 추가' : '종류 변경';
     }
 
     grid.innerHTML = '';
@@ -638,7 +638,6 @@ document.addEventListener('DOMContentLoaded', async () => {
       card.innerHTML = `
         <div class="cat-card-icon">${cat.icon}</div>
         <div class="cat-card-title">${cat.name}</div>
-        <div class="cat-card-desc">${cat.desc}</div>
         <div class="cat-card-spec">기본: W${cat.defaultW} × D${cat.defaultD} × H${cat.defaultH}mm</div>
       `;
 
@@ -700,9 +699,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     document.getElementById('cost-fixed-items').innerText = (state.pricing.fixedItemsCost || 0).toLocaleString() + '원';
     document.getElementById('cost-install').innerText = (state.pricing.installCost || 0).toLocaleString() + '원';
 
-    document.getElementById('quote-margin-label').innerText = `영업/제작 마진 (${settings.marginPercent || 25}%) 포함`;
+    document.getElementById('quote-margin-label').innerText = `마진 ${settings.marginPercent || 25}%`;
     document.getElementById('quote-total-price').innerText = (state.pricing.totalPrice || 0).toLocaleString() + '원';
-    document.getElementById('quote-deposit-label').innerText = `발주 확정 계약금 (${settings.depositPercent || 10}%)`;
+    document.getElementById('quote-deposit-label').innerText = `계약금 ${settings.depositPercent || 10}%`;
     document.getElementById('quote-deposit-price').innerText = (state.pricing.depositPrice || 0).toLocaleString() + '원';
 
     const grandCountEl = document.getElementById('order-grand-count');
@@ -753,18 +752,32 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 
   // 4. 네비게이션 뷰 전환 (PC 사이드바 + 모바일 상단/하단 전환)
-  const navViews = ['studio', 'sketch', 'formula', 'field', 'orders', 'company', 'settings', 'doors', 'dev'];
-  const pageTitles = {
-    studio: { title: '3D 도면 설계 및 현장 실측' },
-    sketch: { title: '현장 스케치 도면화' },
-    formula: { title: '공장 산출식' },
-    field: { title: '영업사원 현장 실측 & 발주 관리 워크벤치' },
-    orders: { title: '수주 및 고객 견적 관리' },
-    company: { title: '피앙세가구 사업자 정보 관리' },
-    settings: { title: '자재별 고정 단가표 설정' },
-    doors: { title: '기성품 도어 카탈로그 관리' },
-    dev: { title: 'AI 개발자 실시간 수정 & 자율 반영 센터' }
+  const navViews = ['studio', 'sketch', 'formula', 'field', 'orders', 'company', 'settings', 'doors'];
+  // 메뉴 5개: 같은 묶음 안의 화면은 상단 작은 탭으로 전환
+  const navGroups = {
+    studio: ['studio', 'field'],
+    sketch: ['sketch'],
+    formula: ['formula'],
+    orders: ['orders'],
+    company: ['company', 'settings', 'doors']
   };
+  const groupTitles = { studio: '견적', sketch: '사진 도면', formula: '공장 산출', orders: '수주', company: '설정' };
+  const subTabLabels = { studio: '설계', field: '현장 실측', company: '사업자 정보', settings: '자재 단가', doors: '도어' };
+  const groupOf = view => Object.keys(navGroups).find(g => navGroups[g].includes(view)) || view;
+
+  function renderSubTabs(viewName) {
+    const box = document.getElementById('sub-tabs');
+    if (!box) return;
+    const views = navGroups[groupOf(viewName)] || [];
+    if (views.length < 2) {
+      box.innerHTML = '';
+      box.style.display = 'none';
+      return;
+    }
+    box.style.display = 'flex';
+    box.innerHTML = views.map(v => `<button type="button" class="sub-tab${v === viewName ? ' active' : ''}" data-subview="${v}">${subTabLabels[v]}</button>`).join('');
+    box.querySelectorAll('[data-subview]').forEach(btn => btn.addEventListener('click', () => switchView(btn.dataset.subview)));
+  }
 
   function switchView(viewName) {
     navViews.forEach(v => {
@@ -772,14 +785,14 @@ document.addEventListener('DOMContentLoaded', async () => {
       if (el) el.style.display = (v === viewName) ? 'block' : 'none';
     });
 
+    const group = groupOf(viewName);
     document.querySelectorAll('[data-nav]').forEach(btn => {
-      btn.classList.toggle('active', btn.dataset.nav === viewName);
+      btn.classList.toggle('active', btn.dataset.nav === group);
     });
-
-    const info = pageTitles[viewName];
-    if (info) {
-      document.getElementById('pc-page-title').innerText = info.title;
-    }
+    const titleEl = document.getElementById('pc-page-title');
+    if (titleEl) titleEl.innerText = groupTitles[group] || '';
+    renderSubTabs(viewName);
+    window.scrollTo(0, 0);
 
     if (viewName === 'sketch' && typeof window.initSketchConverter === 'function') window.initSketchConverter();
     if (viewName === 'formula' && typeof initFormulaEngine === 'function') initFormulaEngine();
@@ -787,7 +800,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (viewName === 'orders') loadOrdersTable();
     if (viewName === 'company') populateCompanyForm();
     if (viewName === 'doors') renderDoorAdminTable();
-    if (viewName === 'dev') loadDevRequests();
     if (window.placeViewer) window.placeViewer(viewName);
   }
 
@@ -914,29 +926,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   window.syncFormInputsFromSpec = syncFormInputsFromSpec;
   window.calculateQuote = calculateQuote;
 
-  const mobileMoreBackdrop = document.getElementById('mobile-more-backdrop');
-  const btnMobileMore = document.getElementById('btn-mobile-more-menu');
-  const btnCloseMobileMore = document.getElementById('btn-close-mobile-more');
-
-  if (btnMobileMore && mobileMoreBackdrop) {
-    btnMobileMore.addEventListener('click', () => {
-      mobileMoreBackdrop.classList.add('open');
-    });
-  }
-  if (btnCloseMobileMore && mobileMoreBackdrop) {
-    btnCloseMobileMore.addEventListener('click', () => {
-      mobileMoreBackdrop.classList.remove('open');
-    });
-  }
-  if (mobileMoreBackdrop) {
-    mobileMoreBackdrop.addEventListener('click', (e) => {
-      if (e.target === mobileMoreBackdrop) mobileMoreBackdrop.classList.remove('open');
-    });
-  }
-
   document.querySelectorAll('[data-nav]').forEach(btn => {
     btn.addEventListener('click', () => {
-      if (mobileMoreBackdrop) mobileMoreBackdrop.classList.remove('open');
       switchView(btn.dataset.nav);
     });
   });
@@ -1152,7 +1143,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         state.items[state.activeItemIndex].spec.wardrobeDoorType = type;
       }
       syncVisualEngines();
-      showToast(`붙박이장 도어가 [${type === 'sliding' ? '슬라이딩 미닫이 레일' : '여닫이 스윙 도어'}](으)로 설정되었습니다.`);
+      showToast(type === 'sliding' ? '슬라이딩 도어' : '여닫이 도어');
     });
   });
 
@@ -1664,13 +1655,13 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (!modal || !container) return;
 
     container.innerHTML = `
-      <div style="border:2px solid #2A211B; padding:22px 24px; background:#fff; color:#1F1915;">
-        <div style="display:flex; justify-content:space-between; align-items:flex-start; border-bottom:2px solid #2A211B; padding-bottom:12px; margin-bottom:14px;">
+      <div style="border:2px solid #222222; padding:22px 24px; background:#fff; color:#1A1A1A;">
+        <div style="display:flex; justify-content:space-between; align-items:flex-start; border-bottom:2px solid #222222; padding-bottom:12px; margin-bottom:14px;">
           <div>
-            <div style="font-size:19px; font-weight:800; color:#2A211B;">${settings.companyName || '피앙세가구'} 현장 실측 체크시트 및 시공 지시서</div>
-            <div style="font-size:11px; color:#6E6157; margin-top:3px;">주방 맞춤 가구 제작 공장 전용 실측 도면 연동 시트</div>
+            <div style="font-size:19px; font-weight:800; color:#222222;">${settings.companyName || '피앙세가구'} 현장 실측 체크시트 및 시공 지시서</div>
+            <div style="font-size:11px; color:#626262; margin-top:3px;">주방 맞춤 가구 제작 공장 전용 실측 도면 연동 시트</div>
           </div>
-          <div style="text-align:right; font-size:11.5px; color:#4A3B31;">
+          <div style="text-align:right; font-size:11.5px; color:#3E3E3E;">
             <div><strong>실측일자:</strong> ${measureDate}</div>
             <div><strong>실측담당:</strong> ${repName}</div>
           </div>
@@ -1678,96 +1669,96 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         <table style="width:100%; border-collapse:collapse; margin-bottom:14px; font-size:11.5px;">
           <tr>
-            <th style="background:#FAF7F2; border:1px solid #C8BFB3; padding:6px 10px; width:20%; text-align:left;">현장명(단지/동호수)</th>
-            <td style="border:1px solid #C8BFB3; padding:6px 10px; width:30%; font-weight:700;">${siteName}</td>
-            <th style="background:#FAF7F2; border:1px solid #C8BFB3; padding:6px 10px; width:20%; text-align:left;">고객 성함</th>
-            <td style="border:1px solid #C8BFB3; padding:6px 10px; width:30%;">${clientName}</td>
+            <th style="background:#F6F6F6; border:1px solid #BEBEBE; padding:6px 10px; width:20%; text-align:left;">현장명(단지/동호수)</th>
+            <td style="border:1px solid #BEBEBE; padding:6px 10px; width:30%; font-weight:700;">${siteName}</td>
+            <th style="background:#F6F6F6; border:1px solid #BEBEBE; padding:6px 10px; width:20%; text-align:left;">고객 성함</th>
+            <td style="border:1px solid #BEBEBE; padding:6px 10px; width:30%;">${clientName}</td>
           </tr>
           <tr>
-            <th style="background:#FAF7F2; border:1px solid #C8BFB3; padding:6px 10px; text-align:left;">고객 연락처</th>
-            <td style="border:1px solid #C8BFB3; padding:6px 10px;">${clientPhone}</td>
-            <th style="background:#FAF7F2; border:1px solid #C8BFB3; padding:6px 10px; text-align:left;">구조 형태</th>
-            <td style="border:1px solid #C8BFB3; padding:6px 10px; font-weight:700; color:#8C6239;">${layoutLabel}</td>
+            <th style="background:#F6F6F6; border:1px solid #BEBEBE; padding:6px 10px; text-align:left;">고객 연락처</th>
+            <td style="border:1px solid #BEBEBE; padding:6px 10px;">${clientPhone}</td>
+            <th style="background:#F6F6F6; border:1px solid #BEBEBE; padding:6px 10px; text-align:left;">구조 형태</th>
+            <td style="border:1px solid #BEBEBE; padding:6px 10px; font-weight:700; color:#18181B;">${layoutLabel}</td>
           </tr>
         </table>
 
-        <div style="font-size:12.5px; font-weight:800; color:#2A211B; margin-bottom:6px;">■ 부위별 정밀 실측 치수 (단위: mm)</div>
+        <div style="font-size:12.5px; font-weight:800; color:#222222; margin-bottom:6px;">■ 부위별 정밀 실측 치수 (단위: mm)</div>
         <table style="width:100%; border-collapse:collapse; margin-bottom:14px; font-size:11.5px; text-align:center;">
           <thead>
-            <tr style="background:#EFEAE1; color:#2A211B;">
-              <th style="border:1px solid #C8BFB3; padding:6px;">전체 폭(W1)</th>
-              <th style="border:1px solid #C8BFB3; padding:6px;">날개벽(W2)</th>
-              <th style="border:1px solid #C8BFB3; padding:6px;">천장고(CH)</th>
-              <th style="border:1px solid #C8BFB3; padding:6px;">키큰장 폭</th>
-              <th style="border:1px solid #C8BFB3; padding:6px;">개수대장</th>
-              <th style="border:1px solid #C8BFB3; padding:6px;">조리대장</th>
-              <th style="border:1px solid #C8BFB3; padding:6px;">가열대장</th>
-              <th style="border:1px solid #C8BFB3; padding:6px;">하부고</th>
-              <th style="border:1px solid #C8BFB3; padding:6px;">상부고</th>
+            <tr style="background:#E8E8E8; color:#222222;">
+              <th style="border:1px solid #BEBEBE; padding:6px;">전체 폭(W1)</th>
+              <th style="border:1px solid #BEBEBE; padding:6px;">날개벽(W2)</th>
+              <th style="border:1px solid #BEBEBE; padding:6px;">천장고(CH)</th>
+              <th style="border:1px solid #BEBEBE; padding:6px;">키큰장 폭</th>
+              <th style="border:1px solid #BEBEBE; padding:6px;">개수대장</th>
+              <th style="border:1px solid #BEBEBE; padding:6px;">조리대장</th>
+              <th style="border:1px solid #BEBEBE; padding:6px;">가열대장</th>
+              <th style="border:1px solid #BEBEBE; padding:6px;">하부고</th>
+              <th style="border:1px solid #BEBEBE; padding:6px;">상부고</th>
             </tr>
           </thead>
           <tbody>
             <tr>
-              <td style="border:1px solid #C8BFB3; padding:6px; font-weight:700;">${state.spec.totalWidth}</td>
-              <td style="border:1px solid #C8BFB3; padding:6px;">${isL ? state.spec.sideLength : '-'}</td>
-              <td style="border:1px solid #C8BFB3; padding:6px;">${state.spec.ceilingHeight}</td>
-              <td style="border:1px solid #C8BFB3; padding:6px; font-weight:700; color:#8C6239;">${tallLabel}</td>
-              <td style="border:1px solid #C8BFB3; padding:6px;">${state.spec.sinkBayWidth}</td>
-              <td style="border:1px solid #C8BFB3; padding:6px;">${state.spec.prepBayWidth}</td>
-              <td style="border:1px solid #C8BFB3; padding:6px;">${state.spec.cooktopBayWidth}</td>
-              <td style="border:1px solid #C8BFB3; padding:6px;">${state.spec.lowerHeight}</td>
-              <td style="border:1px solid #C8BFB3; padding:6px;">${state.spec.hasUpperCabinets ? state.spec.upperHeight : '무상부'}</td>
+              <td style="border:1px solid #BEBEBE; padding:6px; font-weight:700;">${state.spec.totalWidth}</td>
+              <td style="border:1px solid #BEBEBE; padding:6px;">${isL ? state.spec.sideLength : '-'}</td>
+              <td style="border:1px solid #BEBEBE; padding:6px;">${state.spec.ceilingHeight}</td>
+              <td style="border:1px solid #BEBEBE; padding:6px; font-weight:700; color:#18181B;">${tallLabel}</td>
+              <td style="border:1px solid #BEBEBE; padding:6px;">${state.spec.sinkBayWidth}</td>
+              <td style="border:1px solid #BEBEBE; padding:6px;">${state.spec.prepBayWidth}</td>
+              <td style="border:1px solid #BEBEBE; padding:6px;">${state.spec.cooktopBayWidth}</td>
+              <td style="border:1px solid #BEBEBE; padding:6px;">${state.spec.lowerHeight}</td>
+              <td style="border:1px solid #BEBEBE; padding:6px;">${state.spec.hasUpperCabinets ? state.spec.upperHeight : '무상부'}</td>
             </tr>
-            <tr style="background:#FAF7F2; font-size:11px;">
-              <td colspan="9" style="border:1px solid #C8BFB3; padding:6px; text-align:left;">
+            <tr style="background:#F6F6F6; font-size:11px;">
+              <td colspan="9" style="border:1px solid #BEBEBE; padding:6px; text-align:left;">
                 <strong>상세 규격:</strong> 하부 깊이 ${state.spec.lowerDepth}mm | 상부 깊이 ${state.spec.upperDepth}mm | 걸레받이 ${state.spec.plinthHeight}mm | 상판 두께 ${state.spec.topThickness}mm | 미드웨이 ${state.spec.midwayHeight}mm | 배수구 위치: 벽면 기준 ${drainPos}mm | 가스관/콘센트: ${gasPos}mm
               </td>
             </tr>
           </tbody>
         </table>
 
-        <div style="font-size:12.5px; font-weight:800; color:#2A211B; margin-bottom:6px;">■ 자재 및 기기 확정 스펙</div>
+        <div style="font-size:12.5px; font-weight:800; color:#222222; margin-bottom:6px;">■ 자재 및 기기 확정 스펙</div>
         <table style="width:100%; border-collapse:collapse; margin-bottom:14px; font-size:11.5px;">
           <tr>
-            <th style="background:#FAF7F2; border:1px solid #C8BFB3; padding:6px 10px; width:18%; text-align:left;">몸통 구조</th>
-            <td style="border:1px solid #C8BFB3; padding:6px 10px; width:32%;">공장 직영 친환경 원목 합판</td>
-            <th style="background:#FAF7F2; border:1px solid #C8BFB3; padding:6px 10px; width:18%; text-align:left;">기성 도어</th>
-            <td style="border:1px solid #C8BFB3; padding:6px 10px; width:32%; font-weight:700;">${state.selectedDoor ? state.selectedDoor.name : '영림 프리미엄 매트화이트 PET'}</td>
+            <th style="background:#F6F6F6; border:1px solid #BEBEBE; padding:6px 10px; width:18%; text-align:left;">몸통 구조</th>
+            <td style="border:1px solid #BEBEBE; padding:6px 10px; width:32%;">공장 직영 친환경 원목 합판</td>
+            <th style="background:#F6F6F6; border:1px solid #BEBEBE; padding:6px 10px; width:18%; text-align:left;">기성 도어</th>
+            <td style="border:1px solid #BEBEBE; padding:6px 10px; width:32%; font-weight:700;">${state.selectedDoor ? state.selectedDoor.name : '영림 프리미엄 매트화이트 PET'}</td>
           </tr>
           <tr>
-            <th style="background:#FAF7F2; border:1px solid #C8BFB3; padding:6px 10px; text-align:left;">인조대리석 상판</th>
-            <td style="border:1px solid #C8BFB3; padding:6px 10px;">${settings.countertopName || 'LG 하이막스 오로라 화이트 (T40)'}</td>
-            <th style="background:#FAF7F2; border:1px solid #C8BFB3; padding:6px 10px; text-align:left;">하드웨어</th>
-            <td style="border:1px solid #C8BFB3; padding:6px 10px;">문앤문 110° 댐핑 경첩 + 3단 볼레일 서랍</td>
+            <th style="background:#F6F6F6; border:1px solid #BEBEBE; padding:6px 10px; text-align:left;">인조대리석 상판</th>
+            <td style="border:1px solid #BEBEBE; padding:6px 10px;">${settings.countertopName || 'LG 하이막스 오로라 화이트 (T40)'}</td>
+            <th style="background:#F6F6F6; border:1px solid #BEBEBE; padding:6px 10px; text-align:left;">하드웨어</th>
+            <td style="border:1px solid #BEBEBE; padding:6px 10px;">문앤문 110° 댐핑 경첩 + 3단 볼레일 서랍</td>
           </tr>
         </table>
 
-        <div style="font-size:12.5px; font-weight:800; color:#2A211B; margin-bottom:6px;">■ 발주 맞춤 가구 품목 일괄 명세 (총 ${state.items.length}건)</div>
+        <div style="font-size:12.5px; font-weight:800; color:#222222; margin-bottom:6px;">■ 발주 맞춤 가구 품목 일괄 명세 (총 ${state.items.length}건)</div>
         <table style="width:100%; border-collapse:collapse; margin-bottom:14px; font-size:11.5px; text-align:center;">
           <thead>
-            <tr style="background:#EFEAE1; color:#2A211B;">
-              <th style="border:1px solid #C8BFB3; padding:6px; width:8%;">No.</th>
-              <th style="border:1px solid #C8BFB3; padding:6px; width:22%;">품목명</th>
-              <th style="border:1px solid #C8BFB3; padding:6px; width:34%;">규격(W×D×H mm) 및 레이아웃</th>
-              <th style="border:1px solid #C8BFB3; padding:6px; width:20%;">도어 / 마감</th>
-              <th style="border:1px solid #C8BFB3; padding:6px; width:16%;">공급가액</th>
+            <tr style="background:#E8E8E8; color:#222222;">
+              <th style="border:1px solid #BEBEBE; padding:6px; width:8%;">No.</th>
+              <th style="border:1px solid #BEBEBE; padding:6px; width:22%;">품목명</th>
+              <th style="border:1px solid #BEBEBE; padding:6px; width:34%;">규격(W×D×H mm) 및 레이아웃</th>
+              <th style="border:1px solid #BEBEBE; padding:6px; width:20%;">도어 / 마감</th>
+              <th style="border:1px solid #BEBEBE; padding:6px; width:16%;">공급가액</th>
             </tr>
           </thead>
           <tbody>
             ${state.items.map((it, idx) => `
               <tr>
-                <td style="border:1px solid #C8BFB3; padding:6px; font-weight:700;">${idx + 1}</td>
-                <td style="border:1px solid #C8BFB3; padding:6px; font-weight:700; text-align:left;">${it.name}</td>
-                <td style="border:1px solid #C8BFB3; padding:6px; font-size:11px; text-align:left;">${getLayoutLabel(it.spec)}</td>
-                <td style="border:1px solid #C8BFB3; padding:6px; font-size:11px;">${it.selectedDoor?.name || state.selectedDoor?.name || '기성 도어'}</td>
-                <td style="border:1px solid #C8BFB3; padding:6px; font-weight:700; color:#8C6239; text-align:right;">${(it.pricing?.totalPrice || 0).toLocaleString()}원</td>
+                <td style="border:1px solid #BEBEBE; padding:6px; font-weight:700;">${idx + 1}</td>
+                <td style="border:1px solid #BEBEBE; padding:6px; font-weight:700; text-align:left;">${it.name}</td>
+                <td style="border:1px solid #BEBEBE; padding:6px; font-size:11px; text-align:left;">${getLayoutLabel(it.spec)}</td>
+                <td style="border:1px solid #BEBEBE; padding:6px; font-size:11px;">${it.selectedDoor?.name || state.selectedDoor?.name || '기성 도어'}</td>
+                <td style="border:1px solid #BEBEBE; padding:6px; font-weight:700; color:#18181B; text-align:right;">${(it.pricing?.totalPrice || 0).toLocaleString()}원</td>
               </tr>
             `).join('')}
           </tbody>
         </table>
 
-        <div style="font-size:12.5px; font-weight:800; color:#2A211B; margin-bottom:6px;">■ 현장 시공 체크리스트 및 특이사항</div>
-        <div style="background:#FAF7F2; border:1px solid #C8BFB3; padding:8px 12px; font-size:11px; line-height:1.6; margin-bottom:14px;">
+        <div style="font-size:12.5px; font-weight:800; color:#222222; margin-bottom:6px;">■ 현장 시공 체크리스트 및 특이사항</div>
+        <div style="background:#F6F6F6; border:1px solid #BEBEBE; padding:8px 12px; font-size:11px; line-height:1.6; margin-bottom:14px;">
           <div>• <strong>온수 분배기:</strong> ${chkManifold ? '확인 완료 (간섭 없음 / 바닥판 따내기 사전 조율)' : '미확인 (재확인 요망)'}</div>
           <div>• <strong>가스/전기 배선:</strong> ${chkGas ? '인덕션 전용선 확인 완료' : '확인 요망'}</div>
           <div>• <strong>엘리베이터 양중:</strong> ${chkElevator ? '엘리베이터 사용 가능' : '사다리차 이용 필수 협의'}</div>
@@ -1775,14 +1766,14 @@ document.addEventListener('DOMContentLoaded', async () => {
           <div>• <strong>현장 특이사항:</strong> ${notes}</div>
         </div>
 
-        <div style="display:flex; justify-content:space-between; align-items:center; background:#F4EFE6; border:1.5px solid #8C6239; padding:10px 16px; border-radius:6px; margin-bottom:14px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; background:#EDEDED; border:1.5px solid #18181B; padding:10px 16px; border-radius:6px; margin-bottom:14px;">
           <div>
-            <div style="font-size:11px; color:#4A3B31;">총 발주 합계 금액 (부가세/마진/시공비 일체 포함 · 총 ${state.items.length}개 품목)</div>
-            <div style="font-size:17px; font-weight:800; color:#8C6239;">${state.orderGrandTotal.toLocaleString()}원</div>
+            <div style="font-size:11px; color:#3E3E3E;">총 발주 합계 금액 (부가세/마진/시공비 일체 포함 · 총 ${state.items.length}개 품목)</div>
+            <div style="font-size:17px; font-weight:800; color:#18181B;">${state.orderGrandTotal.toLocaleString()}원</div>
           </div>
           <div style="text-align:right;">
-            <div style="font-size:11.5px; color:#6E6157;">발주 계약금 (${settings.depositPercent || 10}%): <strong>${state.orderGrandDeposit.toLocaleString()}원</strong></div>
-            <div style="font-size:10.5px; color:#6E6157;">입금계좌: ${settings.bankName || '국민은행'} ${settings.bankAccount || '123402-04-567890'} (${settings.bankHolder || '피앙세가구'})</div>
+            <div style="font-size:11.5px; color:#626262;">발주 계약금 (${settings.depositPercent || 10}%): <strong>${state.orderGrandDeposit.toLocaleString()}원</strong></div>
+            <div style="font-size:10.5px; color:#626262;">입금계좌: ${settings.bankName || '국민은행'} ${settings.bankAccount || '123402-04-567890'} (${settings.bankHolder || '피앙세가구'})</div>
           </div>
         </div>
 
@@ -2014,7 +2005,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         text: mobileViewerUrl,
         width: 130,
         height: 130,
-        colorDark: '#2A211B',
+        colorDark: '#222222',
         colorLight: '#FFFFFF'
       });
     }
@@ -2223,7 +2214,7 @@ document.addEventListener('DOMContentLoaded', async () => {
           updateAppBrandHeaders(settings.companyName);
           updateCompanyLivePreview();
           calculateQuote();
-          showToast(`'${settings.companyName}' 사업자 정보가 정상 저장되었습니다. 계약서 및 발송 문자에 즉시 적용되었습니다.`);
+          showToast('저장했습니다.');
         }
       } catch (err) {
         alert('사업자 정보 저장 실패: ' + err.message);
@@ -2310,7 +2301,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       if (data.success) {
         settings = data.settings;
         calculateQuote();
-        showToast('자재별 기준 단가표 및 시공 마진이 저장되어 견적에 즉시 반영되었습니다.');
+        showToast('저장했습니다.');
       }
     } catch (err) {
       alert('저장 실패: ' + err.message);
@@ -2403,331 +2394,9 @@ document.addEventListener('DOMContentLoaded', async () => {
       doorCatalog = data.doors;
       document.getElementById('new-door-name').value = '';
       renderDoorAdminTable();
-      showToast('신규 기성 도어 모델이 카탈로그에 등록되었습니다.');
+      showToast('도어를 등록했습니다.');
     }
   });
-
-  // =========================================================================
-  // 14. AI 실시간 개발 요청 관리 및 10초 자동 감지 루프 UI
-  // =========================================================================
-  let devRequestsCache = [];
-  const knownRequestStatus = new Map();
-
-  async function loadDevRequests() {
-    try {
-      const res = await fetch('/api/dev-requests');
-      const data = await res.json();
-      if (!data.success) return;
-
-      const requests = data.requests || [];
-      const pendingCount = data.pendingCount || 0;
-      const processingCount = requests.filter(r => r.status === 'processing').length;
-      const doneCount = requests.filter(r => r.status === 'done').length;
-
-      // 신규 완료 감지 알림
-      requests.forEach(r => {
-        const prevStatus = knownRequestStatus.get(r.id);
-        if (prevStatus && prevStatus !== 'done' && r.status === 'done') {
-          showToast(`[${r.id}] 개발 요청이 반영 완료되었습니다!`);
-        }
-        knownRequestStatus.set(r.id, r.status);
-      });
-
-      devRequestsCache = requests;
-
-      // 카운트 배지 갱신
-      const statP = document.getElementById('dev-stat-pending');
-      const statPr = document.getElementById('dev-stat-processing');
-      const statD = document.getElementById('dev-stat-done');
-      if (statP) statP.innerText = pendingCount;
-      if (statPr) statPr.innerText = processingCount;
-      if (statD) statD.innerText = doneCount;
-
-      // 사이드바 및 하단 바 배지
-      const navBadge = document.getElementById('nav-dev-badge');
-      if (navBadge) {
-        navBadge.style.display = pendingCount > 0 ? 'inline-block' : 'none';
-        navBadge.innerText = pendingCount;
-      }
-
-      const barBadge = document.getElementById('dev-bar-pending-badge');
-      if (barBadge) {
-        barBadge.style.display = pendingCount > 0 ? 'inline-block' : 'none';
-        barBadge.innerText = `대기 ${pendingCount}건`;
-      }
-
-      // 전체 탭 리스트 렌더링
-      renderDevRequestsList(requests);
-
-      // 하단 드로어 최근 요청 렌더링
-      renderDevDrawerRecent(requests);
-    } catch (err) {
-      console.warn('개발 요청 로드 실패:', err);
-    }
-  }
-
-  function getStatusBadgeHtml(status) {
-    if (status === 'pending') {
-      return `<span class="badge" style="background:#FFF3C4; color:#92400E; font-size:11px; padding:3px 8px; border-radius:10px;">대기중 (AI 감지 대기)</span>`;
-    } else if (status === 'processing') {
-      return `<span class="badge" style="background:#DBEAFE; color:#1E40AF; font-size:11px; padding:3px 8px; border-radius:10px;">AI 수정 처리중...</span>`;
-    } else if (status === 'review') {
-      return `<span class="badge" style="background:#EDE9FE; color:#5B21B6; font-size:11px; padding:3px 8px; border-radius:10px;">Claude에서 승인 대기</span>`;
-    } else if (status === 'done') {
-      return `<span class="badge" style="background:#D1FAE5; color:#065F46; font-size:11px; padding:3px 8px; border-radius:10px;">반영 완료</span>`;
-    }
-    return `<span class="badge" style="background:#F3ECE3; color:#6E6157; font-size:11px; padding:3px 8px; border-radius:10px;">${status}</span>`;
-  }
-
-  function escapeHtml(text) {
-    return String(text ?? '').replace(/[&<>"']/g, ch => `&#${ch.charCodeAt(0)};`);
-  }
-
-  function renderDevRequestsList(requests) {
-    const container = document.getElementById('dev-requests-list');
-    if (!container) return;
-
-    if (!requests || requests.length === 0) {
-      container.innerHTML = `
-        <div style="text-align:center; padding:40px 16px; color:var(--text-tertiary); font-size:13px;">
-          <div style="font-size:32px; margin-bottom:8px;"></div>
-          아직 등록된 개발 요청이 없습니다.<br>
-          원하시는 기능이나 수정사항을 좌측 폼에 입력하시면 AI가 자동으로 읽고 반영합니다.
-        </div>`;
-      return;
-    }
-
-    // 최신순 정렬
-    const sorted = [...requests].reverse();
-    container.innerHTML = sorted.map(req => {
-      const createdStr = req.createdAt ? new Date(req.createdAt).toLocaleString('ko-KR') : '-';
-      const completedStr = req.completedAt ? new Date(req.completedAt).toLocaleString('ko-KR') : '';
-
-      return `
-        <div class="dev-req-card status-${req.status || 'pending'}">
-          <div class="dev-req-top">
-            <div style="display:flex; align-items:center; gap:8px;">
-              <span class="dev-req-id">${escapeHtml(req.id)}</span>
-              <span style="font-size:11px; color:var(--text-tertiary);">${escapeHtml(req.author || '피앙세가구')}</span>
-              <span style="font-size:11px; color:var(--text-tertiary);">${createdStr}</span>
-            </div>
-            <div>
-              ${getStatusBadgeHtml(req.status)}
-            </div>
-          </div>
-          <div class="dev-req-msg">${escapeHtml(req.message)}</div>
-          ${req.response ? `
-            <div class="dev-req-response-box">
-              <div style="font-weight:700; font-size:11px; color:var(--brand-dark); margin-bottom:3px; display:flex; align-items:center; gap:4px;">
-                <span>AI 개발자 반영 내역</span>
-                ${completedStr ? `<span style="font-size:10px; color:var(--text-tertiary); font-weight:normal;">(${completedStr})</span>` : ''}
-              </div>
-              <div>${escapeHtml(req.response)}</div>
-            </div>
-          ` : (req.status === 'processing' ? `
-            <div style="font-size:11px; color:#2563EB; display:flex; align-items:center; gap:6px; margin-top:4px;">
-              <span class="pulse-dot" style="background:#3B82F6;"></span> AI가 코드를 분석 및 수정 중입니다...
-            </div>
-          ` : '')}
-        </div>
-      `;
-    }).join('');
-  }
-
-  function renderDevDrawerRecent(requests) {
-    const container = document.getElementById('dev-drawer-recent-list');
-    if (!container) return;
-
-    if (!requests || requests.length === 0) {
-      container.innerHTML = `<div style="font-size:11.5px; color:var(--text-tertiary); text-align:center; padding:8px;">등록된 요청 없음</div>`;
-      return;
-    }
-
-    const recent = [...requests].reverse().slice(0, 3);
-    container.innerHTML = recent.map(req => {
-      let icon = '';
-      if (req.status === 'processing') icon = '';
-      if (req.status === 'done') icon = '';
-
-      const shortMsg = req.message.length > 38 ? req.message.substring(0, 38) + '...' : req.message;
-
-      return `
-        <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; padding:5px 8px; background:#FFFFFF; border:1px solid var(--border-color); border-radius:6px; font-size:11.5px;">
-          <div style="display:flex; align-items:center; gap:6px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
-            <span>${icon}</span>
-            <span style="color:var(--text-primary); font-weight:500;">${escapeHtml(shortMsg)}</span>
-          </div>
-          <span style="font-size:10px; color:var(--text-tertiary); white-space:nowrap;">${req.status === 'done' ? '완료' : (req.status === 'processing' ? '처리중' : '대기')}</span>
-        </div>
-      `;
-    }).join('');
-  }
-
-  // 전체 탭 폼 제출
-  const formDevReq = document.getElementById('form-dev-request');
-  if (formDevReq) {
-    formDevReq.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const cat = document.getElementById('dev-req-category').value;
-      const author = document.getElementById('dev-req-author').value.trim() || '피앙세가구 대표님';
-      const msgInput = document.getElementById('dev-req-message');
-      const msg = msgInput.value.trim();
-
-      if (!msg) {
-        alert('요청 내용을 입력해주세요.');
-        return;
-      }
-
-      const fullMessage = `[${cat}] ${msg}`;
-
-      try {
-        const res = await fetch('/api/dev-requests', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ author, message: fullMessage })
-        });
-        const data = await res.json();
-        if (data.success) {
-          msgInput.value = '';
-          showToast('대기열에 등록되었습니다! (토큰 소모 0%) 대화창에 "개발 탭 반영해줘"라고 하시면 일괄 처리합니다.');
-          loadDevRequests();
-        } else {
-          alert('전송 실패: ' + (data.message || '알 수 없는 오류'));
-        }
-      } catch (err) {
-        alert('서버 통신 실패: ' + err.message);
-      }
-    });
-  }
-
-  // 새로고침 버튼
-  const btnRefreshDev = document.getElementById('btn-refresh-dev-requests');
-  if (btnRefreshDev) {
-    btnRefreshDev.addEventListener('click', () => {
-      loadDevRequests();
-      showToast('개발 요청 목록을 새로고침했습니다.');
-    });
-  }
-
-  // 대기 요청 클립보드 복사 함수
-  function copyPendingRequestsToClipboard() {
-    const pendings = devRequestsCache.filter(r => r.status === 'pending');
-    if (pendings.length === 0) {
-      showToast('현재 대기 중인 개발 요청이 없습니다.');
-      return;
-    }
-
-    const textToCopy = `[피앙세가구 개발 요청 반영 지시]\n웹 개발 탭에 등록된 아래 ${pendings.length}건의 요청을 코드에 일괄 반영하고 배포해줘:\n\n` +
-      pendings.map((r, i) => `${i + 1}. [${r.id}] ${r.message}`).join('\n\n');
-
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(textToCopy).then(() => {
-        showToast(`대기 중인 ${pendings.length}건이 복사되었습니다! 대화창에 붙여넣기(Ctrl+V)하세요.`);
-      }).catch(() => {
-        prompt('아래 요청 내용을 복사하여 대화창에 붙여넣으세요:', textToCopy);
-      });
-    } else {
-      prompt('아래 요청 내용을 복사하여 대화창에 붙여넣으세요:', textToCopy);
-    }
-  }
-
-  const btnCopyDev = document.getElementById('btn-copy-dev-requests');
-  if (btnCopyDev) btnCopyDev.addEventListener('click', copyPendingRequestsToClipboard);
-
-  const btnQuickCopyDev = document.getElementById('btn-quick-copy-dev');
-  if (btnQuickCopyDev) btnQuickCopyDev.addEventListener('click', copyPendingRequestsToClipboard);
-
-  // 완료 내역 정리
-  const btnClearDoneDev = document.getElementById('btn-clear-done-dev');
-  if (btnClearDoneDev) {
-    btnClearDoneDev.addEventListener('click', async () => {
-      if (!confirm('반영 완료된 요청 내역을 목록에서 정리하시겠습니까? (대기 중인 요청은 유지됩니다)')) return;
-      try {
-        const res = await fetch('/api/dev-requests', { method: 'DELETE' });
-        const data = await res.json();
-        if (data.success) {
-          showToast('완료된 요청 내역을 정리했습니다.');
-          loadDevRequests();
-        }
-      } catch (err) {
-        alert('정리 실패: ' + err.message);
-      }
-    });
-  }
-
-  // 하단 플로팅 드로어 토글
-  const dockedWidget = document.getElementById('dev-docked-widget');
-  const dockedBar = document.getElementById('dev-docked-bar');
-  const dockedPanel = document.getElementById('dev-docked-panel');
-  const toggleIcon = document.getElementById('dev-toggle-icon');
-  const toggleText = document.getElementById('dev-toggle-text');
-
-  function toggleDevDrawer(forceOpen) {
-    if (!dockedPanel) return;
-    const isClosed = dockedPanel.style.display === 'none';
-    const willOpen = (typeof forceOpen === 'boolean') ? forceOpen : isClosed;
-
-    dockedPanel.style.display = willOpen ? 'block' : 'none';
-    if (toggleIcon) toggleIcon.innerText = willOpen ? '▼' : '▲';
-    if (toggleText) toggleText.innerText = willOpen ? '콘솔 닫기' : '요청창 열기';
-  }
-
-  if (dockedBar) {
-    dockedBar.addEventListener('click', (e) => {
-      toggleDevDrawer();
-    });
-  }
-
-  // 하단 퀵 요청 전송
-  const btnSendQuick = document.getElementById('btn-send-quick-req');
-  const quickInput = document.getElementById('dev-quick-input');
-
-  async function handleQuickDevSubmit() {
-    if (!quickInput) return;
-    const msg = quickInput.value.trim();
-    if (!msg) {
-      alert('요청 내용을 입력해주세요.');
-      return;
-    }
-
-    try {
-      const res = await fetch('/api/dev-requests', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ author: '피앙세가구 대표님', message: `[빠른요청] ${msg}` })
-      });
-      const data = await res.json();
-      if (data.success) {
-        quickInput.value = '';
-        showToast('대기열에 등록되었습니다! (토큰 소모 0%) 대화창에 "개발 탭 반영해줘"라고 하시면 일괄 처리합니다.');
-        loadDevRequests();
-      } else {
-        alert('전송 실패: ' + (data.message || '알 수 없는 오류'));
-      }
-    } catch (err) {
-      alert('서버 통신 실패: ' + err.message);
-    }
-  }
-
-  if (btnSendQuick) {
-    btnSendQuick.addEventListener('click', (e) => {
-      e.stopPropagation();
-      handleQuickDevSubmit();
-    });
-  }
-
-  if (quickInput) {
-    quickInput.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        handleQuickDevSubmit();
-      }
-    });
-  }
-
-  // 초기 개발 요청 로드 및 6초 주기 폴링
-  loadDevRequests();
-  setInterval(loadDevRequests, 6000);
 
   // 초기 구동
   loadInitialData();
