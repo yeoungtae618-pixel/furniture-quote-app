@@ -384,7 +384,11 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   // --- 다중 품목 일괄 발주 관리 시스템 ---
 
+  // 새 고객을 열 때 쓰는 기본 치수 (처음 화면 값)
+  let defaultSpecSnapshot = null;
+
   function initOrderItems() {
+    if (!defaultSpecSnapshot) defaultSpecSnapshot = JSON.parse(JSON.stringify(state.spec));
     if (!state.items || state.items.length === 0) {
       const catMeta = FURNITURE_CATEGORIES.find(c => c.id === (state.spec.category || 'sink')) || FURNITURE_CATEGORIES[0];
       state.items = [{
@@ -752,17 +756,17 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 
   // 4. 네비게이션 뷰 전환 (PC 사이드바 + 모바일 상단/하단 전환)
-  const navViews = ['studio', 'sketch', 'formula', 'field', 'orders', 'company', 'settings', 'doors'];
+  const navViews = ['studio', 'sketch', 'formula', 'field', 'orders', 'schedule', 'company', 'settings', 'doors'];
   // 메뉴 5개: 같은 묶음 안의 화면은 상단 작은 탭으로 전환
   const navGroups = {
     studio: ['studio', 'field'],
     sketch: ['sketch'],
     formula: ['formula'],
-    orders: ['orders'],
+    orders: ['orders', 'schedule'],
     company: ['company', 'settings', 'doors']
   };
-  const groupTitles = { studio: '견적', sketch: '사진 도면', formula: '공장 산출', orders: '수주', company: '설정' };
-  const subTabLabels = { studio: '설계', field: '현장 실측', company: '사업자 정보', settings: '자재 단가', doors: '도어' };
+  const groupTitles = { studio: '견적', sketch: '사진 도면', formula: '공장 산출', orders: '고객', company: '설정' };
+  const subTabLabels = { orders: '고객 목록', schedule: '시공 일정', studio: '설계', field: '현장 실측', company: '사업자 정보', settings: '자재 단가', doors: '도어' };
   const groupOf = view => Object.keys(navGroups).find(g => navGroups[g].includes(view)) || view;
 
   function renderSubTabs(viewName) {
@@ -792,12 +796,16 @@ document.addEventListener('DOMContentLoaded', async () => {
     const titleEl = document.getElementById('pc-page-title');
     if (titleEl) titleEl.innerText = groupTitles[group] || '';
     renderSubTabs(viewName);
+    const linkedBar = document.getElementById('linked-order-bar');
+    if (linkedBar) linkedBar.classList.toggle('off-here', !['studio', 'field', 'sketch', 'formula'].includes(viewName));
     window.scrollTo(0, 0);
 
     if (viewName === 'sketch' && typeof window.initSketchConverter === 'function') window.initSketchConverter();
     if (viewName === 'formula' && typeof initFormulaEngine === 'function') initFormulaEngine();
     if (viewName === 'field') syncFieldFormFromState();
     if (viewName === 'orders') loadOrdersTable();
+    if (viewName === 'schedule' && window.CustomerHub) window.CustomerHub.renderCalendar();
+    if (viewName === 'studio') requestAnimationFrame(() => { if (engine) engine.resize(); });
     if (viewName === 'company') populateCompanyForm();
     if (viewName === 'doors') renderDoorAdminTable();
     if (window.placeViewer) window.placeViewer(viewName);
@@ -840,15 +848,19 @@ document.addEventListener('DOMContentLoaded', async () => {
       if (!bar) {
         bar = document.createElement('div');
         bar.id = 'linked-order-bar';
-        bar.className = 'card linked-order-bar';
-        const studio = document.getElementById('view-studio');
-        studio.insertBefore(bar, studio.firstChild);
+        bar.className = 'linked-order-bar';
+        const tabs = document.getElementById('sub-tabs');
+        tabs.parentNode.insertBefore(bar, tabs.nextSibling);
       }
       bar.innerHTML = '';
       bar.style.display = q ? 'flex' : 'none';
       if (!q) return;
-      const label = document.createElement('strong');
-      label.textContent = `연결된 고객: ${q.customer.name} ${q.customer.phone || ''}`;
+      const label = document.createElement('button');
+      label.type = 'button';
+      label.className = 'linked-name';
+      label.textContent = `${q.customer.name} ${q.customer.phone || ''}`;
+      label.title = '고객 카드 열기';
+      label.onclick = () => window.CustomerHub && window.CustomerHub.open(q.id);
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'btn-outline btn-sm';
@@ -856,6 +868,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       btn.textContent = '연결 해제';
       btn.onclick = () => window.fianceApp.unlink();
       bar.append(label, btn);
+      bar.dataset.id = q.id;
     },
     unlink() {
       state.editingQuoteId = null;
@@ -892,6 +905,12 @@ document.addEventListener('DOMContentLoaded', async () => {
         state.spec = JSON.parse(JSON.stringify(state.items[0].spec));
         state.selectedDoor = state.items[0].selectedDoor;
         updateSelectedDoorCard();
+        this.refresh();
+      } else {
+        // 아직 견적이 없는 고객: 이전 고객의 품목이 남지 않도록 기본값으로 새로 시작
+        if (defaultSpecSnapshot) state.spec = JSON.parse(JSON.stringify(defaultSpecSnapshot));
+        state.items = [];
+        initOrderItems();
         this.refresh();
       }
       if (state.sketchPlan && window.restoreSketch) window.restoreSketch(state.sketchPlan);
@@ -2188,8 +2207,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   const btnSaveBiz = document.getElementById('btn-save-biz-info');
   if (btnSaveBiz) {
     btnSaveBiz.addEventListener('click', async () => {
+      // 사업자 정보 칸만 보냄 (다른 화면의 단가 값을 옛 값으로 덮어쓰지 않도록)
       const updated = {
-        ...settings,
         companyName: document.getElementById('biz-company-name').value.trim() || '피앙세가구',
         companyOwner: document.getElementById('biz-company-owner').value.trim(),
         companyBizNo: document.getElementById('biz-company-bizno').value.trim(),
@@ -2278,8 +2297,9 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   // 설정 전체 저장 버튼
   document.getElementById('btn-save-settings').addEventListener('click', async () => {
+    // 단가 칸과 부자재 목록만 보냄 (사업자 정보를 옛 값으로 덮어쓰지 않도록)
     const updated = {
-      ...settings,
+      fixedItems: settings.fixedItems,
       woodBodyName: document.getElementById('set-wood-name').value.trim(),
       woodBodyPerMeter: parseInt(document.getElementById('set-wood-price').value) || 230000,
       countertopName: document.getElementById('set-top-name').value.trim(),

@@ -2159,3 +2159,102 @@ input[type="range"].styled-range {
   .company-grid { grid-template-columns: 1fr; }
   .page-top-bar { display: none; }
 }
+
+
+/* =========================================================
+   고객 관리 (상담 → 완료 파이프라인) + 시공 일정 달력
+   ========================================================= */
+.off-here { display: none !important; }
+.linked-name { appearance: none; background: none; border: none; padding: 0; font: inherit; font-weight: 700; color: var(--text-primary); text-decoration: underline; cursor: pointer; }
+
+.cx-toolbar { display: flex; gap: 8px; margin-bottom: 12px; }
+.cx-toolbar input { flex: 1; min-width: 0; }
+.cx-toolbar button { width: auto; white-space: nowrap; }
+.cx-filters { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 6px; margin-bottom: 12px; scrollbar-width: none; }
+.cx-filters::-webkit-scrollbar { display: none; }
+.cx-chip { flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border: 1px solid var(--border); border-radius: 999px; background: var(--bg-surface); font: inherit; font-size: 13px; color: var(--text-secondary); cursor: pointer; }
+.cx-chip b { font-weight: 700; color: var(--text-primary); }
+.cx-chip.empty { opacity: .55; }
+.cx-chip.active { background: var(--brand); border-color: var(--brand); color: #fff; opacity: 1; }
+.cx-chip.active b { color: #fff; }
+
+.cx-list { display: flex; flex-direction: column; gap: 8px; }
+.cx-row { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; width: 100%; text-align: left; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-surface); font: inherit; color: var(--text-primary); cursor: pointer; }
+.cx-row:hover { border-color: var(--border-strong); background: var(--bg-subtle); }
+.cx-row-main { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.cx-row-main strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cx-row-amt { font-weight: 700; font-size: 14px; text-align: right; }
+.cx-row-sub { grid-column: 1 / -1; font-size: 13px; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cx-row-next { grid-column: 1 / -1; font-size: 12px; color: var(--text-tertiary); }
+.cx-empty { padding: 24px; text-align: center; color: var(--text-tertiary); font-size: 14px; }
+
+.cx-badge { flex: none; display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; background: var(--bg-subtle); color: var(--text-secondary); }
+.cx-badge.st-measure, .cx-badge.st-quote { background: var(--status-pending-bg); color: var(--status-pending-text); }
+.cx-badge.st-contract, .cx-badge.st-deposit { background: var(--status-signed-bg); color: var(--status-signed-text); }
+.cx-badge.st-install, .cx-badge.st-balance { background: #EDE9FE; color: #5B21B6; }
+.cx-badge.st-done { background: var(--status-paid-bg); color: var(--status-paid-text); }
+.cx-badge.st-hold { background: #FFEDD5; color: #9A3412; }
+.cx-badge.st-drop { background: #F4F4F5; color: #71717A; text-decoration: line-through; }
+
+/* 고객 카드: PC는 오른쪽 패널, 폰은 전체 화면 */
+.cx-detail { position: fixed; inset: 0; z-index: 1200; display: none; background: rgba(0,0,0,.35); }
+.cx-detail.open { display: flex; justify-content: flex-end; }
+.cx-panel { width: min(520px, 100%); height: 100%; background: var(--bg-surface); display: flex; flex-direction: column; box-shadow: -4px 0 24px rgba(0,0,0,.12); }
+.cx-head { display: flex; align-items: center; gap: 8px; padding: 14px 16px; border-bottom: 1px solid var(--border); }
+.cx-head strong { font-size: 17px; }
+.cx-x { margin-left: auto; width: 36px; height: 36px; border: none; background: none; font-size: 24px; line-height: 1; cursor: pointer; color: var(--text-secondary); }
+.cx-body { flex: 1; overflow-y: auto; padding: 16px; padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
+.cx-section { margin: 20px 0 8px; font-size: 13px; font-weight: 700; color: var(--text-secondary); }
+.cx-saved { font-weight: 400; color: var(--status-paid-text); margin-left: 6px; }
+.cx-form { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.cx-label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--text-secondary); margin-bottom: 10px; }
+.cx-form .cx-label { margin-bottom: 0; }
+.cx-label .input-control { font-size: 15px; }
+.cx-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.cx-actions button { width: auto; }
+.cx-links { display: flex; flex-wrap: wrap; gap: 6px; }
+.cx-links button { width: auto; }
+.cx-danger { color: #B91C1C !important; border-color: #FCA5A5 !important; }
+.cx-side { margin-top: 10px; padding: 8px 12px; border-radius: var(--radius-sm); background: #FFEDD5; color: #9A3412; font-size: 13px; font-weight: 600; }
+.cx-inline:not(:empty) { margin-top: 12px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-subtle); }
+
+.cx-steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(8, 1fr); gap: 3px; }
+.cx-steps li button { width: 100%; padding: 8px 0 6px; border: none; border-top: 4px solid var(--border); background: none; font: inherit; font-size: 11px; color: var(--text-tertiary); cursor: pointer; }
+.cx-steps li.done button { border-top-color: var(--text-secondary); color: var(--text-secondary); }
+.cx-steps li.now button { border-top-color: var(--brand); color: var(--text-primary); font-weight: 700; }
+
+.cx-money { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.cx-money div { padding: 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); display: flex; flex-direction: column; gap: 2px; }
+.cx-money span { font-size: 12px; color: var(--text-secondary); }
+.cx-money b { font-size: 14px; }
+.cx-history { list-style: none; margin: 0; padding: 0; font-size: 13px; color: var(--text-secondary); }
+.cx-history li { padding: 6px 0; border-bottom: 1px solid var(--border); }
+.cx-history li span { display: inline-block; width: 92px; color: var(--text-tertiary); }
+
+/* 시공 일정 달력 */
+.cal-wrap { display: grid; grid-template-columns: 1fr 280px; gap: 16px; align-items: start; }
+.cal-head { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+.cal-head strong, .cal-head #cal-title { font-size: 18px; font-weight: 700; min-width: 120px; text-align: center; }
+.cal-head button { width: auto; }
+.cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); border-top: 1px solid var(--border); border-left: 1px solid var(--border); }
+.cal-w { padding: 6px; font-size: 12px; text-align: center; color: var(--text-secondary); background: var(--bg-subtle); border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+.cal-d { min-height: 92px; padding: 4px; border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); background: var(--bg-surface); display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.cal-d.blank { background: var(--bg-subtle); }
+.cal-d.today .cal-n { background: var(--brand); color: #fff; border-radius: 999px; }
+.cal-n { align-self: flex-start; font-size: 12px; padding: 1px 6px; color: var(--text-secondary); }
+.cal-ev { display: block; width: 100%; padding: 2px 4px; border: none; border-radius: 4px; font: inherit; font-size: 11px; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; background: #EDE9FE; color: #5B21B6; }
+.cal-ev.call { background: #FFEDD5; color: #9A3412; }
+.cal-side h3, .cal-side .cx-section { margin-top: 0; }
+
+@media (max-width: 900px) {
+  .cal-wrap { grid-template-columns: 1fr; }
+  .cal-d { min-height: 64px; padding: 2px; }
+  .cal-ev { font-size: 10px; padding: 1px 2px; }
+}
+@media (max-width: 600px) {
+  .cx-panel { width: 100%; }
+  .cx-form { grid-template-columns: 1fr; }
+  .cx-steps li button { font-size: 10px; }
+}
+.cal-side { margin-top: 20px; }
+.cal-side-title { font-size: 13px; font-weight: 700; color: var(--text-secondary); margin-bottom: 8px; }
