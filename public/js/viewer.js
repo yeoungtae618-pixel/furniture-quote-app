@@ -161,7 +161,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       houseBtn.classList.add('active');
       switchViewerMode('full_house');
     });
-    itemsBar.appendChild(houseBtn);
+    // 집안 전체 3D 쇼룸은 사용하지 않음
 
     itemsList.forEach((it, idx) => {
       const btn = document.createElement('button');

@@ -121,9 +121,6 @@
             <div class="order-grand-badge" id="order-grand-summary">
               총 <span id="order-grand-count">1</span>개 품목 · 합계: <span id="order-grand-total">0원</span>
             </div>
-            <button type="button" id="btn-quick-fullhouse" class="btn-outline btn-sm" style="width:auto; padding:6px 12px; font-weight:700; color:var(--brand-dark); border-color:var(--brand);">
-              집안 전체 3D
-            </button>
             <button type="button" id="btn-add-item-modal" class="btn-primary btn-sm" style="width:auto; padding:6px 14px; font-weight:700;">
               품목 추가하기
             </button>
@@ -145,7 +142,6 @@
             </div>
             <div class="view-mode-switch">
               <button type="button" class="view-mode-btn active" data-viewmode="3d">개별 3D</button>
-              <button type="button" class="view-mode-btn" data-viewmode="full_house" id="btn-viewmode-fullhouse">집안 전체 3D</button>
               <button type="button" class="view-mode-btn" data-viewmode="2d">2D 도면</button>
             </div>
           </div>
@@ -606,48 +602,6 @@
                   <label class="field-label">천장 높이 (mm)</label>
                   <input type="number" id="input-ceiling-h" class="input-control" value="2350" step="50">
                 </div>
-              </div>
-            </div>
-
-            <!-- 신규: 6. 집안 전체 공간 수정 권한 (구역별 가구 On/Off & 골조 투시 & 전체 조명) -->
-            <div class="form-section" style="background:var(--bg-subtle); padding:12px 14px; border-radius:10px; border:1px solid var(--border);">
-              <div class="section-label" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-                <span style="font-weight:800; color:var(--brand-dark);">집안 전체 공간 제어 권한</span>
-              </div>
-              
-              <div style="font-size:12px; font-weight:700; color:var(--text-secondary); margin-bottom:6px;">
-                구역별 가구 표시 / 숨김 (토글)
-              </div>
-              <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:6px; margin-bottom:12px;">
-                <label style="display:flex; align-items:center; gap:5px; font-size:12px; cursor:pointer;">
-                  <input type="checkbox" id="zone-toggle-sink" class="zone-vis-chk" data-zone="sink" checked> 주방
-                </label>
-                <label style="display:flex; align-items:center; gap:5px; font-size:12px; cursor:pointer;">
-                  <input type="checkbox" id="zone-toggle-island" class="zone-vis-chk" data-zone="island" checked> 아일랜드
-                </label>
-                <label style="display:flex; align-items:center; gap:5px; font-size:12px; cursor:pointer;">
-                  <input type="checkbox" id="zone-toggle-wardrobe" class="zone-vis-chk" data-zone="wardrobe" checked> 붙박이장
-                </label>
-                <label style="display:flex; align-items:center; gap:5px; font-size:12px; cursor:pointer;">
-                  <input type="checkbox" id="zone-toggle-shoe" class="zone-vis-chk" data-zone="shoe_cabinet" checked> 신발장
-                </label>
-                <label style="display:flex; align-items:center; gap:5px; font-size:12px; cursor:pointer;">
-                  <input type="checkbox" id="zone-toggle-tv" class="zone-vis-chk" data-zone="tv_console" checked> TV장
-                </label>
-                <label style="display:flex; align-items:center; gap:5px; font-size:12px; cursor:pointer;">
-                  <input type="checkbox" id="zone-toggle-drawers" class="zone-vis-chk" data-zone="drawers" checked> 서랍장
-                </label>
-              </div>
-
-              <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-                <button type="button" id="btn-toggle-xray" class="btn-outline btn-sm" style="flex:1; font-weight:700;">
-                  골조 투시 모드 (X-Ray)
-                </button>
-                <select id="select-house-kelvin" class="input-control" style="flex:1; font-size:12px; padding:4px 8px;">
-                  <option value="3000">조명: 3000K 전구색 (아늑함)</option>
-                  <option value="4000" selected>조명: 4000K 주백색 (자연광)</option>
-                  <option value="5700">조명: 5700K 주광색 (선명함)</option>
-                </select>
               </div>
             </div>
 
