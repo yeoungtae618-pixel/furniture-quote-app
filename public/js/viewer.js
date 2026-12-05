@@ -154,7 +154,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     const houseBtn = document.createElement('button');
     houseBtn.type = 'button';
     houseBtn.className = 'view-mode-btn';
-    houseBtn.style.cssText = 'padding:6px 14px; font-size:12px; font-weight:800; white-space:nowrap; border-radius:20px; color:var(--brand-dark); background:#FAF0E6; border:1px solid var(--brand);';
+    houseBtn.style.cssText = 'padding:6px 14px; font-size:12px; font-weight:800; white-space:nowrap; border-radius:20px; color:var(--brand-dark); background:#F4F4F5; border:1px solid var(--brand);';
     houseBtn.innerHTML = `집안 전체 3D 쇼룸`;
     houseBtn.addEventListener('click', () => {
       itemsBar.querySelectorAll('button').forEach(b => b.classList.remove('active'));
@@ -247,7 +247,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     ctx.lineWidth = 2.5;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-    ctx.strokeStyle = '#2A211B';
+    ctx.strokeStyle = '#222222';
   }
   resizeCanvas();
   window.addEventListener('resize', resizeCanvas);

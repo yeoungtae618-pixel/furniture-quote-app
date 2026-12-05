@@ -1,39 +1,39 @@
 @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap');
 
 :root {
-  /* 밝은 브라운 & 크림 우드 팔레트 */
-  --bg-canvas: #F7F4EF;
-  --bg-sidebar: #EFEAE2;
+  /* 무채색 업무용 팔레트 */
+  --bg-canvas: #FAFAFA;
+  --bg-sidebar: #FFFFFF;
   --bg-surface: #FFFFFF;
-  --bg-subtle: #F4EFE8;
-  --bg-hover: #EAE2D7;
+  --bg-subtle: #F4F4F5;
+  --bg-hover: #EDEDEF;
 
-  --brand: #8C6239;          /* 라이트 월넛 / 오크 브라운 */
-  --brand-hover: #734F2C;
-  --brand-dark: #4A3423;
-  --brand-soft: #F3ECE3;
+  --brand: #18181B;
+  --brand-hover: #3F3F46;
+  --brand-dark: #09090B;
+  --brand-soft: #F4F4F5;
 
-  --text-primary: #2A211B;   /* 딥 에스프레소 */
-  --text-secondary: #6E6157; /* 웜 토프 */
-  --text-tertiary: #9C8F84;
+  --text-primary: #18181B;
+  --text-secondary: #52525B;
+  --text-tertiary: #A1A1AA;
 
-  --border: #E5DDD2;
-  --border-strong: #D4C8B8;
+  --border: #E4E4E7;
+  --border-strong: #D4D4D8;
 
-  --status-pending-bg: #FEF5E7;
-  --status-pending-text: #B9770E;
-  --status-signed-bg: #EBF5FB;
-  --status-signed-text: #21618C;
-  --status-paid-bg: #EAFAF1;
-  --status-paid-text: #1E8449;
+  --status-pending-bg: #FEF3C7;
+  --status-pending-text: #92400E;
+  --status-signed-bg: #DBEAFE;
+  --status-signed-text: #1E40AF;
+  --status-paid-bg: #DCFCE7;
+  --status-paid-text: #166534;
 
-  --radius-lg: 14px;
-  --radius-md: 10px;
+  --radius-lg: 10px;
+  --radius-md: 8px;
   --radius-sm: 6px;
 
-  --shadow-sm: 0 2px 8px rgba(42, 33, 27, 0.04);
-  --shadow-md: 0 8px 24px rgba(42, 33, 27, 0.06);
-  --shadow-lg: 0 16px 40px rgba(42, 33, 27, 0.12);
+  --shadow-sm: 0 1px 2px rgba(9, 9, 11, 0.04);
+  --shadow-md: 0 4px 12px rgba(9, 9, 11, 0.06);
+  --shadow-lg: 0 12px 32px rgba(9, 9, 11, 0.10);
 }
 
 * {
@@ -44,7 +44,7 @@
 }
 
 body {
-  font-family: 'Plus Jakarta Sans', 'Noto Sans KR', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: 'Noto Sans KR', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
   background-color: var(--bg-canvas);
   color: var(--text-primary);
   line-height: 1.5;
@@ -333,7 +333,7 @@ body {
   width: 100%;
   height: 360px;
   position: relative;
-  background: #F6F3EE;
+  background: #F2F2F2;
   touch-action: none;
 }
 
@@ -764,7 +764,7 @@ input[type="range"].styled-range {
   left: 0;
   right: 0;
   bottom: 0;
-  background: rgba(42, 33, 27, 0.45);
+  background: rgba(9, 9, 11, 0.45);
   backdrop-filter: blur(4px);
   z-index: 100;
   display: none;
@@ -837,7 +837,7 @@ input[type="range"].styled-range {
 #sign-pad {
   border: 1px dashed var(--border-strong);
   border-radius: var(--radius-md);
-  background: #FAF8F5;
+  background: #F8F8F8;
   width: 100%;
   height: 150px;
   touch-action: none;
@@ -866,11 +866,11 @@ input[type="range"].styled-range {
    ========================================= */
 .contract-paper {
   background: #FFFFFF;
-  border: 1px solid #C8BFB3;
+  border: 1px solid #BEBEBE;
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-md);
   padding: 34px 30px;
-  color: #1F1915;
+  color: #1A1A1A;
 }
 
 .contract-top-meta {
@@ -889,24 +889,24 @@ input[type="range"].styled-range {
   font-size: 21px;
   font-weight: 800;
   letter-spacing: 0.12em;
-  color: #1F1915;
+  color: #1A1A1A;
   padding: 12px 0 14px;
-  border-top: 2px solid #2A211B;
-  border-bottom: 2px solid #2A211B;
+  border-top: 2px solid #222222;
+  border-bottom: 2px solid #222222;
   margin-bottom: 18px;
 }
 
 .contract-lead {
   font-size: 12.5px;
   line-height: 1.6;
-  color: #2E2620;
+  color: #272727;
   margin-bottom: 16px;
 }
 
 .contract-section-title {
   font-size: 13px;
   font-weight: 700;
-  color: #2A211B;
+  color: #222222;
   margin: 18px 0 8px;
   padding-left: 8px;
   border-left: 3px solid var(--brand);
@@ -922,7 +922,7 @@ input[type="range"].styled-range {
 
 .contract-table th,
 .contract-table td {
-  border: 1px solid #BFB4A5;
+  border: 1px solid #B2B2B2;
   padding: 8px 10px;
   text-align: left;
   vertical-align: middle;
@@ -930,8 +930,8 @@ input[type="range"].styled-range {
 }
 
 .contract-table th {
-  background: #F5F0E8;
-  color: #2A211B;
+  background: #EEEEEE;
+  color: #222222;
   font-weight: 700;
   white-space: nowrap;
 }
@@ -950,27 +950,27 @@ input[type="range"].styled-range {
 
 .contract-table tr.contract-total-row td,
 .contract-table tr.contract-total-row th {
-  background: #EFE7DC;
+  background: #E6E6E6;
   font-weight: 700;
-  color: #2A211B;
+  color: #222222;
   font-size: 13px;
 }
 
 .contract-table tr.contract-accent-row td,
 .contract-table tr.contract-accent-row th {
-  background: #FAF6F0;
+  background: #F5F5F5;
   font-weight: 700;
   color: var(--brand-dark);
 }
 
 .contract-clauses {
-  background: #FAF8F5;
-  border: 1px solid #D8CFC3;
+  background: #F8F8F8;
+  border: 1px solid #CECECE;
   border-radius: 4px;
   padding: 14px 16px;
   font-size: 11.8px;
   line-height: 1.65;
-  color: #2E2620;
+  color: #272727;
 }
 
 .contract-clause-item {
@@ -982,7 +982,7 @@ input[type="range"].styled-range {
 }
 
 .contract-clause-item strong {
-  color: #1F1915;
+  color: #1A1A1A;
 }
 
 .contract-bank-strip {
@@ -991,8 +991,8 @@ input[type="range"].styled-range {
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
-  background: #F4EFE8;
-  border: 1px solid #D4C8B8;
+  background: #EEEEEE;
+  border: 1px solid #C6C6C6;
   padding: 10px 14px;
   font-size: 12.5px;
   margin-top: 10px;
@@ -1006,7 +1006,7 @@ input[type="range"].styled-range {
 }
 
 .contract-party-box {
-  border: 1px solid #BFB4A5;
+  border: 1px solid #B2B2B2;
   padding: 12px 14px;
   background: #FFFFFF;
 }
@@ -1017,13 +1017,13 @@ input[type="range"].styled-range {
   color: var(--brand-dark);
   padding-bottom: 6px;
   margin-bottom: 8px;
-  border-bottom: 1px solid #E5DDD2;
+  border-bottom: 1px solid #DCDCDC;
 }
 
 .contract-party-meta {
   font-size: 12px;
   line-height: 1.65;
-  color: #2E2620;
+  color: #272727;
 }
 
 .supplier-stamp-row {
@@ -1032,7 +1032,7 @@ input[type="range"].styled-range {
   justify-content: space-between;
   margin-top: 10px;
   padding-top: 8px;
-  border-top: 1px dashed #DED5C8;
+  border-top: 1px dashed #D3D3D3;
 }
 
 .supplier-seal-svg {
@@ -1251,7 +1251,7 @@ input[type="range"].styled-range {
   position: relative;
   display: flex;
   flex-direction: column;
-  background: #FCFBF8;
+  background: #FAFAFA;
   min-height: 360px;
 }
 
@@ -1268,7 +1268,7 @@ input[type="range"].styled-range {
   flex-wrap: wrap;
   gap: 8px;
   padding: 10px 14px;
-  background: #F4EFE8;
+  background: #EEEEEE;
   border-bottom: 1px solid var(--border);
 }
 
@@ -1313,7 +1313,7 @@ input[type="range"].styled-range {
 }
 
 .p2d-dim-click:hover rect {
-  stroke: #8C6239;
+  stroke: #18181B;
   stroke-width: 1.8;
 }
 
@@ -1401,8 +1401,8 @@ input[type="range"].styled-range {
   align-items: flex-start;
   gap: 9px;
   padding: 8px 11px;
-  background: #FAF7F2;
-  border: 1px solid #EAE3D7;
+  background: #F6F6F6;
+  border: 1px solid #E0E0E0;
   border-radius: 6px;
   font-size: 12.5px;
   cursor: pointer;
@@ -1411,8 +1411,8 @@ input[type="range"].styled-range {
 }
 
 .checklist-item:hover {
-  background: #F4EFE6;
-  border-color: #D6C9B8;
+  background: #EDEDED;
+  border-color: #C7C7C7;
 }
 
 .checklist-item input[type="checkbox"] {
@@ -1880,7 +1880,7 @@ input[type="range"].styled-range {
   padding: 12px;
   border-radius: 10px;
   border: 1px solid var(--border);
-  background: #FAF9F7;
+  background: #F8F8F8;
   color: var(--text-primary);
   font-size: 13px;
   font-weight: 700;
@@ -1918,7 +1918,7 @@ input[type="range"].styled-range {
   width: 480px;
   max-width: calc(100vw - 32px);
   z-index: 1000;
-  box-shadow: 0 -4px 22px rgba(42, 33, 27, 0.16);
+  box-shadow: 0 -4px 22px rgba(9, 9, 11, 0.16);
   border-top-left-radius: 12px;
   border-top-right-radius: 12px;
   overflow: hidden;
@@ -2117,3 +2117,45 @@ input[type="range"].styled-range {
 .formula-details summary { cursor: pointer; font-weight: 700; padding: 8px 0; color: var(--brand-dark); }
 .sketch-elev-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
 .sketch-plan-warn { color: #B45309; font-weight: 700; font-size: 13px; margin-bottom: 4px; }
+
+
+/* =========================================================
+   2026-12 UI 개편: 상단 하위 탭, 간결한 사이드바
+   ========================================================= */
+.sub-tabs {
+  display: flex;
+  gap: 4px;
+  margin: 0 0 16px;
+  border-bottom: 1px solid var(--border);
+  overflow-x: auto;
+}
+.sub-tab {
+  appearance: none;
+  background: none;
+  border: none;
+  border-bottom: 2px solid transparent;
+  padding: 10px 14px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-tertiary);
+  cursor: pointer;
+  white-space: nowrap;
+  margin-bottom: -1px;
+}
+.sub-tab:hover { color: var(--text-primary); }
+.sub-tab.active { color: var(--text-primary); border-bottom-color: var(--text-primary); }
+
+.sidebar { border-right: 1px solid var(--border); }
+.nav-item { font-size: 14px; }
+.nav-item.active { background: var(--bg-subtle); color: var(--text-primary); }
+.brand-mark { background: var(--brand) !important; color: #fff !important; }
+.card, .form-section { box-shadow: none; }
+.btn-primary { background: var(--brand); border-color: var(--brand); }
+.btn-primary:hover { background: var(--brand-hover); }
+
+.company-grid { display: grid; grid-template-columns: 1fr 340px; gap: 20px; max-width: 1120px; }
+@media (max-width: 1023px) {
+  .company-grid { grid-template-columns: 1fr; }
+  .page-top-bar { display: none; }
+}

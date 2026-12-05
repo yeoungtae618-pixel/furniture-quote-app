@@ -300,7 +300,7 @@
         currentSketch.items.push(newItem);
         renderItemsTable();
         renderOverlayPins();
-        if (window.showToast) window.showToast('새 가구 행이 추가되었습니다.');
+        if (window.showToast) window.showToast('행 추가됨');
       };
     }
 
@@ -337,7 +337,7 @@
           currentSketch.imageSrc = '';
           currentSketch.imageName = '등록된 이미지 없음';
           renderSketchWorkspace();
-          if (window.showToast) window.showToast('스케치 데이터가 초기화되었습니다.');
+          if (window.showToast) window.showToast('초기화했습니다.');
         }
       };
     }
@@ -1170,7 +1170,7 @@
         if (singleBtn) singleBtn.click();
 
         if (window.showToast) {
-          window.showToast(`현장 스케치의 ${currentSketch.items.length}개 가구가 3D 시뮬레이션으로 즉시 모델링되었습니다!`);
+          window.showToast(`${currentSketch.items.length}개 품목을 3D로 만들었습니다.`);
         }
       }, 150);
     }
@@ -1229,7 +1229,7 @@
           window.applyFormulaPreset(formulaPayload);
         }
         if (window.showToast) {
-          window.showToast('현장 스케치 치수가 공장 가구 산출식 및 2220×2440 원장 네스팅 엔진에 반영되었습니다!');
+          window.showToast('공장 산출에 반영했습니다.');
         }
       }, 150);
     }
@@ -1252,7 +1252,7 @@
 
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(report).then(() => {
-        if (window.showToast) window.showToast('실측 분석 리포트가 클립보드에 복사되었습니다!');
+        if (window.showToast) window.showToast('복사했습니다.');
       });
     } else {
       prompt('실측 분석 리포트를 복사하세요 (Ctrl+C):', report);

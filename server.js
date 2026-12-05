@@ -64,12 +64,6 @@ app.post('/login', express.urlencoded({ extended: false, limit: '10kb' }), (req,
   res.redirect(303, '/');
 });
 
-// 개발 요청 감시용: 내용 없이 대기 건수만 공개
-app.get('/api/dev-ping', (req, res) => {
-  res.set('Cache-Control', 'no-store');
-  res.json({ pending: readJson(DEV_REQUESTS_FILE, []).filter(r => r.status === 'pending').length });
-});
-
 // 고객용 견적 조회와 서명만 공개, 나머지 API는 로그인 필요
 app.use('/api', (req, res, next) => {
   const isPublic = (req.method === 'GET' && /^\/quotes\/[A-Za-z0-9-]+$/.test(req.path))
@@ -196,7 +190,6 @@ const DATA_DIR = path.join(__dirname, 'data');
 const QUOTES_FILE = path.join(DATA_DIR, 'quotes.json');
 const SETTINGS_FILE = path.join(DATA_DIR, 'settings.json');
 const DOORS_FILE = path.join(DATA_DIR, 'doors.json');
-const DEV_REQUESTS_FILE = path.join(DATA_DIR, 'dev_requests.json');
 const LEDGER_FILE = path.join(DATA_DIR, 'ledger.json');
 
 if (!fs.existsSync(DATA_DIR)) {
@@ -205,7 +198,6 @@ if (!fs.existsSync(DATA_DIR)) {
 
 // 초기 파일 보장
 readJson(QUOTES_FILE, []);
-readJson(DEV_REQUESTS_FILE, []);
 readJson(LEDGER_FILE, []);
 
 // 기본 고정 단가표 및 회사 설정 초기값
@@ -532,75 +524,6 @@ app.post('/api/quotes/:id/payment', (req, res) => {
   writeJson(QUOTES_FILE, quotes);
 
   res.json({ success: true, quote: quotes[idx] });
-});
-
-// 9. AI 개발 요청 큐 (Dev Requests) — 사용자가 웹에서 보낸 요구사항 저장 및 조회
-app.get('/api/dev-requests', (req, res) => {
-  const requests = readJson(DEV_REQUESTS_FILE, []);
-  res.json({
-    success: true,
-    requests: requests.slice().reverse(),
-    pendingCount: requests.filter(r => r.status === 'pending').length
-  });
-});
-
-app.post('/api/dev-requests', (req, res) => {
-  const { message, author } = req.body;
-  if (!message || !message.trim()) {
-    return res.status(400).json({ success: false, message: '개발 요청 내용을 입력해주세요.' });
-  }
-
-  const requests = readJson(DEV_REQUESTS_FILE, []);
-  const newReq = {
-    id: 'REQ-' + Date.now().toString(36).toUpperCase() + '-' + Math.random().toString(36).substring(2, 6).toUpperCase(),
-    message: message.trim(),
-    author: author || '관리자',
-    createdAt: new Date().toISOString(),
-    status: 'pending', // 'pending' | 'processing' | 'done' | 'failed'
-    response: null,
-    completedAt: null
-  };
-
-  requests.push(newReq);
-  writeJson(DEV_REQUESTS_FILE, requests);
-
-  res.json({ success: true, request: newReq });
-});
-
-app.patch('/api/dev-requests/:id', (req, res) => {
-  const requests = readJson(DEV_REQUESTS_FILE, []);
-  const idx = requests.findIndex(r => r.id === req.params.id);
-  if (idx === -1) {
-    return res.status(404).json({ success: false, message: '요청을 찾을 수 없습니다.' });
-  }
-
-  requests[idx] = {
-    ...requests[idx],
-    ...req.body,
-    updatedAt: new Date().toISOString()
-  };
-
-  if (req.body.status === 'done' && !requests[idx].completedAt) {
-    requests[idx].completedAt = new Date().toISOString();
-  }
-
-  writeJson(DEV_REQUESTS_FILE, requests);
-  res.json({ success: true, request: requests[idx] });
-});
-
-app.delete('/api/dev-requests/:id', (req, res) => {
-  const requests = readJson(DEV_REQUESTS_FILE, []);
-  const filtered = requests.filter(r => r.id !== req.params.id);
-  writeJson(DEV_REQUESTS_FILE, filtered);
-  res.json({ success: true, count: filtered.length });
-});
-
-app.delete('/api/dev-requests', (req, res) => {
-  // 완료된 항목 일괄 정리
-  const requests = readJson(DEV_REQUESTS_FILE, []);
-  const filtered = requests.filter(r => r.status !== 'done');
-  writeJson(DEV_REQUESTS_FILE, filtered);
-  res.json({ success: true, count: filtered.length });
 });
 
 // ===================================================

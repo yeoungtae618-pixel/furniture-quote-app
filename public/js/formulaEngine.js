@@ -690,7 +690,7 @@ function renderNestingCanvas(canvas, sheet, options = {}) {
     ctx.fillText('현재 배치할 가구 부재가 없습니다.', startX + boardDrawW / 2, startY + boardDrawH / 2 - 12);
     ctx.font = '12px sans-serif';
     ctx.fillStyle = '#94A3B8';
-    ctx.fillText('좌측에서 가구 규격을 입력하거나 프리셋 버튼을 클릭해주세요.', startX + boardDrawW / 2, startY + boardDrawH / 2 + 12);
+    ctx.fillText('치수를 입력하세요.', startX + boardDrawW / 2, startY + boardDrawH / 2 + 12);
   }
 
   sheet.placedParts.forEach((part, idx) => {
@@ -818,7 +818,7 @@ function resetFormulaState() {
   updateFormulaSimulation();
 
   if (typeof showToast === 'function') {
-    showToast('공장 산출식 입력값이 모두 초기화되었습니다.');
+    showToast('초기화했습니다.');
   }
 }
 
@@ -898,7 +898,7 @@ function initFormulaEngine() {
     btnResetDoor600.addEventListener('click', () => {
       currentFormulaState.doorCount = null;
       updateFormulaSimulation();
-      if (typeof showToast === 'function') showToast('문짝 수량을 600mm당 1개 기준으로 자동 재계산했습니다.');
+      if (typeof showToast === 'function') showToast('문짝 수량 재계산');
     });
   }
 
@@ -907,7 +907,7 @@ function initFormulaEngine() {
     btnResetCountertopM.addEventListener('click', () => {
       currentFormulaState.countertopM = null;
       updateFormulaSimulation();
-      if (typeof showToast === 'function') showToast('상판 연장을 하부장 실연장과 동일하게 자동 동기화했습니다.');
+      if (typeof showToast === 'function') showToast('상판 길이 맞춤');
     });
   }
 
@@ -922,7 +922,7 @@ function initFormulaEngine() {
 
   // 초기화 버튼 이벤트 바인딩
   const handleResetFormula = () => {
-    if (confirm('공장 산출식에 입력된 모든 가구 규격과 수량을 초기화하시겠습니까?')) {
+    if (confirm('입력값을 모두 지울까요?')) {
       resetFormulaState();
     }
   };
@@ -1081,7 +1081,7 @@ function syncFormulaFromCurrentStudio() {
   currentFormulaState.hasCountertop = sinkMainW > 0;
 
   applyFormulaPreset(currentFormulaState);
-  if (typeof showToast === 'function') showToast('3D 도면의 가구 치수 및 슬라이딩 도어 설정을 산출식으로 가져왔습니다.');
+  if (typeof showToast === 'function') showToast('도면 치수를 불러왔습니다.');
 }
 
 /**
@@ -1156,7 +1156,7 @@ function updateFormulaSimulation() {
   // 원장 네스팅 분석 수치 표시 (순수 몸통 전용)
   setText('nesting-sheet-count', `${nestingResult.sheetCount}장 (몸통 전용)`);
   setText('nesting-overall-yield', `${nestingResult.overallYield}%`);
-  setText('nesting-scrap-rate', `${nestingResult.overallScrapRate}% (초절감)`);
+  setText('nesting-scrap-rate', `${nestingResult.overallScrapRate}%`);
   setText('nesting-parts-count', `${parts.length}개 몸통부재`);
   setText('nesting-parts-area', `${nestingResult.totalPartsAreaM2} m²`);
 
@@ -1196,7 +1196,7 @@ function updateNestingCanvasView() {
   const indicator = document.getElementById('raw-sheet-indicator');
   if (indicator) {
     if (currentNestingResult.sheetCount === 0 || sheet.placedParts.length === 0) {
-      indicator.innerText = '원장 [0 / 0] (입력 대기 중 — 좌측에서 가구 치수를 입력해주세요)';
+      indicator.innerText = '원장 0 / 0';
     } else {
       indicator.innerText = `원장 [${sheet.index} / ${currentNestingResult.sheetCount || currentNestingResult.sheets.length}] (2220 × 2440 mm 몸통 전용 — 수율: ${sheet.yieldRate.toFixed(1)}%, 자투리: ${sheet.scrapRate.toFixed(1)}%)`;
     }
