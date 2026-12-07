@@ -949,8 +949,7 @@
   let syncing = false;
 
   function drawPlans(push = true) {
-    if (!resultOpen() || !window.SketchPlan) return;
-    document.getElementById('sketch-plan-svg').innerHTML = window.SketchPlan.plan(currentSketch.room, currentSketch.items);
+    if (!resultOpen()) return;
     if (push && currentSketch.items.length) {
       syncSketchToStateItems();
       window.fianceApp.redrawHouse();
@@ -1351,14 +1350,13 @@
             </div>
 
             <div id="sketch-items-list"></div>
-            <button type="button" class="btn-primary" id="btn-sketch-generate" style="margin-top:14px; padding:14px; font-size:15px; font-weight:800;">평면도 · 2D · 3D 한번에 만들기</button>
+            <button type="button" class="btn-primary" id="btn-sketch-generate" style="margin-top:14px; padding:14px; font-size:15px; font-weight:800;">2D · 3D 만들기</button>
           </div>
 
         </div>
       </div>
       <div id="sketch-result" style="display:none; margin-top:14px;">
         <div id="sketch-viewer-slot"></div>
-        <div class="card" style="padding:14px; margin-top:14px;"><div class="card-title">전체 배치 평면도</div><div id="sketch-plan-svg"></div></div>
         <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:14px;">
           <button type="button" class="btn-outline btn-sm" id="btn-sketch-apply-3d" style="width:auto;">3D 설계에서 편집</button>
           <button type="button" class="btn-outline btn-sm" id="btn-sketch-apply-formula" style="width:auto;">공장 산출식으로</button>
