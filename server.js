@@ -43,6 +43,9 @@ function loginPage(message) {
     + '<p style="color:#b91c1c;font-size:14px">' + message + '</p></form></body></html>';
 }
 
+// 깨어 있는지 확인용 (로그인 불필요)
+app.get('/healthz', (req, res) => res.type('text').send('ok'));
+
 app.post('/login', express.urlencoded({ extended: false, limit: '10kb' }), (req, res) => {
   res.set('Cache-Control', 'no-store');
   const expected = process.env.ADMIN_PASSWORD;
@@ -1117,6 +1120,20 @@ app.delete('/api/ledger', (req, res) => {
   res.json({ success: true, count: 0 });
 });
 
+// Render 무료 서버는 15분 동안 접속이 없으면 잠들어서, 다음 접속 때 'Render 로딩 화면'이 뜬다.
+// 한국 시간 오전 7시 ~ 밤 10시에만 10분마다 스스로 접속해서 깨워 둔다.
+// (무료 사용 시간은 한 달 750시간을 다른 무료 서버와 나눠 쓰므로 24시간 내내 깨우지 않는다)
+function startKeepAwake() {
+  const base = process.env.RENDER_EXTERNAL_URL;
+  if (!base) return;
+  const ping = () => {
+    const hour = (new Date().getUTCHours() + 9) % 24;
+    if (hour < 7 || hour >= 22) return;
+    fetch(base.replace(/\/$/, '') + '/healthz').catch(() => {});
+  };
+  setInterval(ping, 10 * 60 * 1000);
+}
+
 loadStore().then(() => app.listen(PORT, '0.0.0.0', () => {
   const localIp = getLocalIpAddress();
   console.log(`\n======================================================`);
@@ -1124,6 +1141,7 @@ loadStore().then(() => app.listen(PORT, '0.0.0.0', () => {
   console.log(`💻 [PC 관리자 페이지]:    http://localhost:${PORT}`);
   console.log(`📱 [모바일 앱/현장 실측]: http://${localIp}:${PORT}`);
   console.log(`======================================================\n`);
+  startKeepAwake();
 })).catch(err => {
   console.error('DB load error:', err.message);
   process.exit(1);
