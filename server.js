@@ -1129,7 +1129,9 @@ function startKeepAwake() {
   const ping = () => {
     const hour = (new Date().getUTCHours() + 9) % 24;
     if (hour < 7 || hour >= 22) return;
-    fetch(base.replace(/\/$/, '') + '/healthz').catch(() => {});
+    fetch(base.replace(/\/$/, '') + '/healthz')
+      .then(r => console.log('[keep-awake]', r.status))
+      .catch(err => console.log('[keep-awake] 실패', err.message));
   };
   setInterval(ping, 10 * 60 * 1000);
 }
