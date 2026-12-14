@@ -89,13 +89,15 @@ app.post('/login', express.urlencoded({ extended: false, limit: '10kb' }), (req,
   res.cookie('admin_session', expires + '.' + hmac('session:' + expires), {
     httpOnly: true, sameSite: 'lax', maxAge: SESSION_MS, secure: req.headers['x-forwarded-proto'] === 'https'
   });
-  res.redirect(303, '/');
+  res.redirect(303, '/admin');
 });
+app.get('/login', (req, res) => res.redirect(302, '/admin'));
 
-// 고객용 견적 조회와 서명만 공개, 나머지 API는 로그인 필요
+// 고객용 견적 조회와 서명, 홈페이지 문의 접수만 공개, 나머지 API는 로그인 필요
 app.use('/api', (req, res, next) => {
   const isPublic = (req.method === 'GET' && /^\/quotes\/[A-Za-z0-9-]+$/.test(req.path))
-    || (req.method === 'POST' && /^\/quotes\/[A-Za-z0-9-]+\/sign$/.test(req.path));
+    || (req.method === 'POST' && /^\/quotes\/[A-Za-z0-9-]+\/sign$/.test(req.path))
+    || (req.method === 'POST' && req.path === '/public/inquiry');
   if (isPublic || isAdmin(req)) return next();
   res.status(401).json({ success: false, message: '로그인이 필요합니다.' });
 });
@@ -115,10 +117,28 @@ app.use('/api', (req, res, next) => {
   next();
 });
 
-app.get(['/', '/index.html'], (req, res, next) => {
+// 관리자 앱은 /admin (로그인 필요)
+app.get('/admin', (req, res) => {
   res.set('Cache-Control', 'no-store');
-  if (isAdmin(req)) return next();
-  res.status(401).send(loginPage(''));
+  if (req.path.endsWith('/')) return res.redirect(301, '/admin');
+  if (!isAdmin(req)) return res.status(401).send(loginPage(''));
+  res.sendFile(path.join(__dirname, 'public', 'index.html'));
+});
+app.get('/index.html', (req, res) => res.redirect(301, '/admin'));
+
+// 사업자 홈페이지 (누구나 볼 수 있음)
+const SITE_PAGES = {
+  '/': 'index.html', '/company': 'company.html', '/history': 'history.html', '/location': 'location.html',
+  '/business': 'business.html', '/process': 'process.html',
+  '/product/kitchen': 'product-kitchen.html', '/product/living': 'product-living.html',
+  '/product/wardrobe': 'product-wardrobe.html', '/product/shoe': 'product-shoe.html',
+  '/product/interior': 'product-interior.html',
+  '/online': 'online.html', '/notice': 'notice.html', '/qna': 'qna.html', '/faq': 'faq.html'
+};
+app.get(Object.keys(SITE_PAGES), (req, res) => {
+  const file = SITE_PAGES[req.path] || SITE_PAGES[req.path.replace(/\/$/, '')];
+  if (!file) return res.redirect(301, req.path.replace(/\/$/, ''));
+  res.sendFile(path.join(__dirname, 'public', 'site', file));
 });
 
 app.use(express.json({ limit: '15mb' }));
@@ -495,6 +515,42 @@ app.post('/api/quotes', (req, res) => {
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
   }
+});
+
+// 5-0. 홈페이지 온라인 문의 → 고객 관리에 '상담'으로 등록
+const inquiryHits = new Map();
+app.post('/api/public/inquiry', (req, res) => {
+  const b = req.body || {};
+  const clip = (v, n) => String(v == null ? '' : v).trim().slice(0, n);
+  if (b.website) return res.json({ success: true });
+  const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
+  const now = Date.now();
+  const recent = (inquiryHits.get(ip) || []).filter(t => now - t < 60 * 60 * 1000);
+  if (recent.length >= 5) return res.status(429).json({ success: false, message: '문의가 너무 많습니다. 잠시 후 다시 시도해주세요.' });
+  const name = clip(b.name, 40);
+  const phone = clip(b.phone, 30);
+  if (!name || !/^[0-9+\-\s()]{8,30}$/.test(phone)) return res.status(400).json({ success: false, message: '이름과 연락처를 정확히 입력해주세요.' });
+  if (!b.agree) return res.status(400).json({ success: false, message: '개인정보 수집에 동의해주세요.' });
+  recent.push(now);
+  inquiryHits.set(ip, recent);
+  if (inquiryHits.size > 1000) inquiryHits.clear();
+  const kind = b.kind === '일반문의' ? '일반문의' : '제품문의';
+  const email = clip(b.email, 100);
+  const content = clip(b.content, 3000);
+  const quotes = readJson(QUOTES_FILE, []);
+  const q = {
+    id: 'QT-' + now.toString(36).toUpperCase() + Math.random().toString(36).substring(2, 5).toUpperCase(),
+    createdAt: new Date(now).toISOString(),
+    status: 'pending',
+    customer: { name, phone, address: '' },
+    items: [], orderGrandTotal: 0, orderGrandDeposit: 0, spec: {}, pricing: {}, capturedImage: null,
+    memo: `[홈페이지 ${kind}]` + (email ? `\n이메일: ${email}` : '') + (content ? `\n${content}` : ''),
+    siteName: '', repName: '', measureDate: '', sketch: null, source: 'manual', installDate: '', history: []
+  };
+  setStage(q, 'lead', '홈페이지 문의');
+  quotes.push(q);
+  writeJson(QUOTES_FILE, quotes);
+  res.json({ success: true });
 });
 
 // 5-1. 견적/고객 정보 수정 (수기 입력 및 도면 재저장)
