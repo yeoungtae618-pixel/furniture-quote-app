@@ -1,4 +1,4 @@
-/* 피앙세가구 홈페이지 동작: 모바일 메뉴, 맨 위로, 메인 슬라이드, 제품 갤러리, 온라인 문의 */
+/* Woodpecker 홈페이지 동작: 모바일 메뉴, 맨 위로, 메인 슬라이드, 제품 갤러리, 온라인 문의 */
 (function () {
   const $ = (s, el) => (el || document).querySelector(s);
   const $$ = (s, el) => [...(el || document).querySelectorAll(s)];
@@ -56,7 +56,7 @@
       const items = list.slice(start, start + PER);
       gal.innerHTML = items.length ? items.map((it, k) => `
         <a data-k="${start + k}"><div class="ph"><img src="${esc(it.s)}" alt="${esc(it.title)}" loading="lazy"></div>
-        <h5>${esc(it.title)}</h5><small>피앙세가구 시공 사례</small></a>`).join('')
+        <h5>${esc(it.title)}</h5><small>Woodpecker</small></a>`).join('')
         : '<div class="gal-empty">검색 결과가 없습니다.</div>';
       const pages = Math.ceil(list.length / PER);
       const pg = $('.pager');
@@ -113,7 +113,7 @@
         msg.textContent = '문의가 접수되었습니다. 담당자가 확인 후 연락드리겠습니다.';
       } catch (err) {
         msg.style.color = '#b91c1c';
-        msg.textContent = err.message + ' 전화(031-535-6560)로도 문의하실 수 있습니다.';
+        msg.textContent = err.message;
       } finally {
         btn.disabled = false;
       }

@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 230 48" width="230" height="48">
+  <rect x="2" y="6" width="36" height="36" rx="4" fill="#9A7148"/>
+  <path d="M9 15l5 18 6-13 6 13 5-18" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="48" y="33" font-family="Georgia, 'Times New Roman', serif" font-size="27" fill="#5a4129" letter-spacing="0.5">Woodpecker</text>
+</svg>
