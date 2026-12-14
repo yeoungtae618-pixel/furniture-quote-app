@@ -59,10 +59,10 @@ function isAdmin(req) {
 
 function loginPage(message) {
   return '<!DOCTYPE html><html lang="ko"><head><meta charset="UTF-8">'
-    + '<meta name="viewport" content="width=device-width, initial-scale=1"><title>관리자 로그인</title></head>'
+    + '<meta name="viewport" content="width=device-width, initial-scale=1"><title>Woodpecker 로그인</title></head>'
     + '<body style="font-family:sans-serif;display:flex;justify-content:center;padding-top:20vh;background:#f5f5f4">'
     + '<form method="post" action="/login" style="background:#fff;padding:32px;border-radius:12px;width:260px">'
-    + '<h1 style="font-size:20px;margin:0 0 16px">관리자 로그인</h1>'
+    + '<h1 style="font-size:20px;margin:0 0 16px">Woodpecker</h1>'
     + '<input type="password" name="password" inputmode="numeric" aria-label="비밀번호" placeholder="비밀번호" required autofocus style="width:100%;box-sizing:border-box;padding:12px;font-size:16px">'
     + '<button style="width:100%;margin-top:12px;padding:12px;font-size:16px">로그인</button>'
     + '<p style="color:#b91c1c;font-size:14px">' + message + '</p></form></body></html>';
@@ -711,7 +711,7 @@ app.post('/api/sketch/ai-config', (req, res) => {
   });
 });
 
-const SKETCH_PROMPT = `당신은 대한민국 맞춤 가구·인테리어(피앙세가구) 30년 경력의 현장 실측 및 CAD 도면 설계 전문가입니다.
+const SKETCH_PROMPT = `당신은 대한민국 맞춤 가구·인테리어 30년 경력의 현장 실측 및 CAD 도면 설계 전문가입니다.
 첨부된 현장 손스케치/메모 사진 속의 손글씨 치수(mm/m/자), 기호, 가구 명칭, 공간 구획을 하나도 빠짐없이 정밀 판독하여 아래 JSON 형식으로만 반환하세요.
 
 [판독 규칙]
@@ -1164,7 +1164,7 @@ function startKeepAwake() {
 loadStore().then(() => app.listen(PORT, '0.0.0.0', () => {
   const localIp = getLocalIpAddress();
   console.log(`\n======================================================`);
-  console.log(`✨ 피앙세가구 (프리미엄 맞춤 가구 설계 & 견적 포털)`);
+  console.log(`Woodpecker`);
   console.log(`💻 [PC 관리자 페이지]:    http://localhost:${PORT}`);
   console.log(`📱 [모바일 앱/현장 실측]: http://${localIp}:${PORT}`);
   console.log(`======================================================\n`);

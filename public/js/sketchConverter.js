@@ -1,5 +1,5 @@
 /**
- * sketchConverter.js - 피앙세가구 현장 수기 스케치 & 실측 사진 도면 변환 엔진
+ * sketchConverter.js - 현장 수기 스케치 & 실측 사진 도면 변환 엔진
  * - 현장 수첩, 이면지, 출력물에 적은 손스케치/실측 메모 사진을 업로드하거나 붙여넣기(Ctrl+V)하여
  *   품목과 치수를 시각적으로 판독 및 확인하고, 2D 평면도 / 3D 스튜디오 / 공장 산출식으로 원클릭 반영
  */
@@ -942,7 +942,7 @@
     const slot = document.getElementById('sketch-viewer-slot');
     if (view === 'sketch' && slot && resultOpen()) slot.append(...parts);
     else parts.forEach((el, i) => viewerHome[i].parentNode.insertBefore(el, viewerHome[i].nextSibling));
-    setTimeout(() => window.fianceApp.resizeViewer(), 60);
+    setTimeout(() => window.woodpeckerApp.resizeViewer(), 60);
   }
   window.placeViewer = placeViewer;
 
@@ -952,7 +952,7 @@
     if (!resultOpen()) return;
     if (push && currentSketch.items.length) {
       syncSketchToStateItems();
-      window.fianceApp.redrawHouse();
+      window.woodpeckerApp.redrawHouse();
     }
   }
 
@@ -1004,7 +1004,7 @@
     if (currentSketch.items.some(i => !i.w || !i.d || !i.h)) return alert('가로·깊이·높이가 비어 있는 품목이 있습니다.');
     const doubt = currentSketch.items.filter(i => i.uncertain).length;
     if (doubt && !confirm(`확인이 필요한 품목이 ${doubt}개 있습니다. 이대로 만들까요?`)) return;
-    if (!window.state || !window.fianceApp) return alert('도면 화면을 불러오지 못했습니다.');
+    if (!window.state || !window.woodpeckerApp) return alert('도면 화면을 불러오지 못했습니다.');
     document.getElementById('sketch-result').style.display = 'block';
     drawPlans();
     placeViewer('sketch');
@@ -1060,7 +1060,7 @@
    * 0. 스케치 데이터를 state.items 및 통합 스펙으로 동기화
    */
   function syncSketchToStateItems() {
-    if (!window.state || !window.fianceApp) return false;
+    if (!window.state || !window.woodpeckerApp) return false;
     const st = window.state;
     const room = currentSketch.room;
     const catMap = { tall: 'tall_cabinet' };
@@ -1139,7 +1139,7 @@
       st.spec = JSON.parse(JSON.stringify(cur.spec));
       st.selectedDoor = cur.selectedDoor;
       st.sketchPlan = JSON.parse(JSON.stringify({ room, items: currentSketch.items }));
-      window.fianceApp.refresh();
+      window.woodpeckerApp.refresh();
       if (st.editingQuoteId && window.CustomerHub) window.CustomerHub.saveSketch(st.editingQuoteId, st.sketchPlan);
     } finally {
       syncing = false;
@@ -1239,7 +1239,7 @@
    * 실측 리포트 텍스트 복사
    */
   function copySketchReport() {
-    let report = `[피앙세가구 현장 수기 실측 메모 분석 리포트]\n`;
+    let report = `[현장 수기 실측 메모 분석 리포트]\n`;
     report += `파일명: ${currentSketch.imageName}\n`;
     report += `공간 규격: 가로 ${currentSketch.room.width}mm × 세로 ${currentSketch.room.depth}mm (천장고 H${currentSketch.room.ceilingHeight}mm)\n`;
     report += `───────────────────────────────────\n`;

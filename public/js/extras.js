@@ -145,7 +145,7 @@
     document.getElementById('btn-test-sms').onclick = async () => {
       const to = val('sms-test-to');
       if (!to || !confirm(to + ' 번호로 시험 문자를 보낼까요?')) return;
-      const data = await window.fianceApp.sendSms(to, `[${window.fianceApp.getSettings().companyName || '피앙세가구'}] 시험 문자입니다.`);
+      const data = await window.woodpeckerApp.sendSms(to, `[${window.woodpeckerApp.getSettings().companyName || '피앙세가구'}] 시험 문자입니다.`);
       alert(data.success ? '발송이 접수되었습니다.' : data.message);
     };
   }
@@ -252,7 +252,7 @@
   }
 
   async function startDraft() {
-    while (!(window.fianceApp && window.fianceApp.ready)) await new Promise(r => setTimeout(r, 100));
+    while (!(window.woodpeckerApp && window.woodpeckerApp.ready)) await new Promise(r => setTimeout(r, 100));
     let saved;
     try {
       saved = await api('/api/draft');
@@ -262,7 +262,7 @@
     }
     const d = saved.draft;
     try {
-      if (Array.isArray(d.items) && d.items.length) window.fianceApp.restoreItems(d.items, d.activeItemIndex);
+      if (Array.isArray(d.items) && d.items.length) window.woodpeckerApp.restoreItems(d.items, d.activeItemIndex);
       if (d.formula) window.formulaDraft.set(d.formula);
       const image = saved.image.src || '';
       if (d.sketch && (d.sketch.items.length || image)) window.sketchDraft.set(d.sketch, image);
@@ -276,7 +276,7 @@
         const json = await res.json();
         if (json.success) {
           window.state.editingQuoteId = d.editingQuoteId;
-          window.fianceApp.showLinked(json.quote);
+          window.woodpeckerApp.showLinked(json.quote);
         }
       }
       window.switchView(d.view || 'orders');
