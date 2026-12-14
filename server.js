@@ -8,6 +8,31 @@ const { Pool } = require('pg');
 const app = express();
 const PORT = process.env.PORT || 3000;
 
+// 서버 이전: 예전 싱가포르 서버(OLD_HOST)는 새 미국 서버(NEW_SITE)가 살아 있으면 모든 접속을 그쪽으로 넘긴다.
+// 새 서버가 아직 없으면 예전처럼 그대로 동작한다.
+const OLD_HOST = 'furniture-quote-app.onrender.com';
+const NEW_SITE = 'https://furniture-quote-us.onrender.com';
+const isOldServer = (() => {
+  try { return new URL(process.env.RENDER_EXTERNAL_URL || 'http://x').hostname === OLD_HOST; } catch (e) { return false; }
+})();
+let movedToNew = false;
+async function checkNewSite() {
+  try {
+    const r = await fetch(NEW_SITE + '/healthz', { signal: AbortSignal.timeout(60000) });
+    movedToNew = r.ok;
+  } catch (e) {
+    movedToNew = false;
+  }
+}
+const firstCheck = isOldServer ? checkNewSite() : Promise.resolve();
+if (isOldServer) setInterval(checkNewSite, 10 * 60 * 1000);
+app.use(async (req, res, next) => {
+  if (!isOldServer) return next();
+  await Promise.race([firstCheck, new Promise(r => setTimeout(r, 8000))]);
+  if (!movedToNew) return next();
+  res.redirect(302, NEW_SITE + req.originalUrl);
+});
+
 // ===================================================
 // 관리자 로그인 (비밀번호는 Railway Variables의 ADMIN_PASSWORD에서만 읽음)
 // ===================================================
@@ -1125,7 +1150,7 @@ app.delete('/api/ledger', (req, res) => {
 // (무료 사용 시간은 한 달 750시간을 다른 무료 서버와 나눠 쓰므로 24시간 내내 깨우지 않는다)
 function startKeepAwake() {
   const base = process.env.RENDER_EXTERNAL_URL;
-  if (!base) return;
+  if (!base || isOldServer) return;
   const ping = () => {
     const hour = (new Date().getUTCHours() + 9) % 24;
     if (hour < 7 || hour >= 22) return;
