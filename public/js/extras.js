@@ -13,7 +13,7 @@
       body: data ? JSON.stringify(data) : undefined
     });
     if (res.status === 401) {
-      location.href = '/';
+      location.href = '/admin';
       throw new Error('로그인이 필요합니다.');
     }
     const json = await res.json();
