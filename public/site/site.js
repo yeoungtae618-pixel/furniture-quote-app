@@ -17,6 +17,30 @@
     top.onclick = () => scrollTo({ top: 0, behavior: 'smooth' });
   }
 
+  // 스크롤하면 헤더 그림자
+  const hd = $('.hd');
+  if (hd) addEventListener('scroll', () => hd.classList.toggle('scrolled', scrollY > 10), { passive: true });
+
+  // 스크롤 등장 효과: 화면에 들어오면 아래에서 떠오름
+  const io = 'IntersectionObserver' in window ? new IntersectionObserver(es => {
+    es.forEach(e => { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } });
+  }, { threshold: 0.12, rootMargin: '0px 0px -40px 0px' }) : null;
+  const reveal = (els, step) => els.forEach((el, k) => {
+    if (!io || el.classList.contains('rv')) return;
+    el.classList.add('rv');
+    el.style.setProperty('--d', ((k % 4) * (step === undefined ? 0.12 : step)) + 's');
+    io.observe(el);
+  });
+  window.__reveal = reveal;
+  reveal($$('.tit, .contact p, .contact .cards'));
+  reveal($$('.works a'), 0.15);
+  reveal($$('.cards-bg .cards a'), 0.15);
+  reveal($$('.greet img.main, .greet .quote, .greet .body p, .greet .sign'), 0);
+  reveal($$('.biz > *'), 0);
+  reveal($$('.merit li, .species div'), 0.1);
+  reveal($$('.proc .head, .proc .steps, .proc .list > div'), 0);
+  reveal($$('.faq details, .board, .inq .wrap > *'), 0.08);
+
   // 메인 슬라이드
   const hero = $('.hero');
   if (hero) {
@@ -26,7 +50,8 @@
       i = (n + slides.length) % slides.length;
       slides.forEach((s, k) => s.classList.toggle('on', k === i));
       $('.count b', hero).textContent = String(i + 1).padStart(2, '0');
-      $('.count i', hero).style.setProperty('--p', ((i + 1) / slides.length * 100) + '%');
+      const bar = $('.count i', hero);
+      bar.classList.remove('run'); void bar.offsetWidth; bar.classList.add('run');
     };
     const play = () => { clearInterval(timer); timer = setInterval(() => show(i + 1), 5000); };
     $('.prev', hero).onclick = () => { show(i - 1); play(); };
@@ -63,6 +88,7 @@
       pg.innerHTML = pages > 1 ? Array.from({ length: pages }, (_, n) => `<button type="button" class="${n + 1 === page ? 'on' : ''}" data-p="${n + 1}">${n + 1}</button>`).join('') : '';
       $$('button', pg).forEach(b => { b.onclick = () => { page = +b.dataset.p; draw(); gal.scrollIntoView({ behavior: 'smooth', block: 'start' }); }; });
       $$('a', gal).forEach(a => { a.onclick = () => openLb(+a.dataset.k); });
+      if (window.__reveal) window.__reveal($$('a', gal), 0.08);
     };
     const openLb = k => {
       cur = (k + list.length) % list.length;
