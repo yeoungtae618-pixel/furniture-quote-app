@@ -347,7 +347,7 @@
       studio: () => goTo('studio'),
       field: () => goTo('field'),
       view: () => window.open('/viewer.html?id=' + encodeURIComponent(q.id), '_blank'),
-      send: () => window.fianceApp.openLinkResultModal(q, location.hostname, location.port),
+      send: () => window.woodpeckerApp.openLinkResultModal(q, location.hostname, location.port),
       contract: () => confirm('계약 완료로 바꿀까요? (고객 서명 없이 직접 처리)') && patch({ stage: 'contract', stageNote: '직접 처리' }),
       paid: async () => {
         if (!confirm('계약금 입금을 확인할까요?')) return;
@@ -376,7 +376,7 @@
         if (!confirm(`${q.customer.name} 고객을 삭제할까요? 되돌릴 수 없습니다.`)) return;
         try {
           await api('/api/quotes/' + q.id, 'DELETE');
-          if (window.state.editingQuoteId === q.id) window.fianceApp.unlink();
+          if (window.state.editingQuoteId === q.id) window.woodpeckerApp.unlink();
           close();
           load();
         } catch (err) { alert(err.message); }
@@ -397,7 +397,7 @@
   async function goTo(view) {
     const q = current;
     close();
-    window.fianceApp.linkOrder(q, view);
+    window.woodpeckerApp.linkOrder(q, view);
     if (view === 'sketch' && window.sketchDraft) {
       let src = '';
       try { src = (await api(`/api/quotes/${q.id}/photo`)).src; } catch (e) { src = ''; }

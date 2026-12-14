@@ -494,7 +494,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
       rows.push({
         item: '전문 현장 시공비',
-        detail: '피앙세가구 전문 직영팀 양중, 수평 레벨링, 훼손 방지 보양 및 폐기물 수거',
+        detail: `${supName} 전문 직영팀 양중, 수평 레벨링, 훼손 방지 보양 및 폐기물 수거`,
         basis: '포함 (1식)'
       });
     }

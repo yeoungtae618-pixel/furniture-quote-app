@@ -1,5 +1,5 @@
 /**
- * app.js - 피앙세가구 통합 관리자 & 현장 실측 앱 로직
+ * app.js - Woodpecker 통합 관리자 & 현장 실측 앱 로직
  */
 
 document.addEventListener('DOMContentLoaded', async () => {
@@ -132,7 +132,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       bindFieldFormEvents();
       syncFieldFormFromState();
       setupHouseAuthorityControls();
-      window.fianceApp.ready = true;
+      window.woodpeckerApp.ready = true;
     } catch (err) {
       console.error('Initial load error:', err);
       showToast('서버 데이터 로딩 중 오류가 발생했습니다.');
@@ -812,7 +812,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 
   // 수주·스케치 화면과 공유하는 기능
-  window.fianceApp = {
+  window.woodpeckerApp = {
     state,
     getSettings: () => settings,
     getLayoutLabel,
@@ -866,7 +866,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       btn.className = 'btn-outline btn-sm';
       btn.style.width = 'auto';
       btn.textContent = '연결 해제';
-      btn.onclick = () => window.fianceApp.unlink();
+      btn.onclick = () => window.woodpeckerApp.unlink();
       bar.append(label, btn);
       bar.dataset.id = q.id;
     },
@@ -1992,7 +1992,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       if (data.success) {
         submitModal.style.display = 'none';
         state.editingQuoteId = data.quote.id;
-        window.fianceApp.showLinked(data.quote);
+        window.woodpeckerApp.showLinked(data.quote);
         openLinkResultModal(data.quote, data.localIp, data.port);
       } else {
         alert('저장 실패: ' + data.message);
@@ -2079,7 +2079,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (!confirm(`${quote.customer.name} (${to})님께 문자를 발송할까요?`)) return;
         sendBtn.disabled = true;
         try {
-          const data = await window.fianceApp.sendSms(to, smsText);
+          const data = await window.woodpeckerApp.sendSms(to, smsText);
           if (data.success) showToast('문자 발송이 접수되었습니다.');
           else if (data.needConfig) alert('사업자 정보 화면에서 문자 발송 설정을 먼저 저장하세요.');
           else alert(data.message);
@@ -2106,9 +2106,10 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 
   // 9-1. 전체 앱 상단 / 사이드바 브랜드 헤더 업데이트
-  function updateAppBrandHeaders(name) {
-    const brand = name || '피앙세가구';
-    const mark = brand.charAt(0);
+  // 앱 이름은 Woodpecker로 고정 (상호는 계약서·견적서에만 쓴다)
+  function updateAppBrandHeaders() {
+    const brand = 'Woodpecker';
+    const mark = 'W';
     const pName = document.getElementById('portal-brand-name');
     const pMark = document.getElementById('portal-brand-mark');
     const mName = document.getElementById('mobile-brand-name');
@@ -2119,11 +2120,11 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (pMark) pMark.innerText = mark;
     if (mName) mName.innerText = brand;
     if (mMark) mMark.innerText = mark;
-    if (htmlTitle) htmlTitle.innerText = `${brand} — 맞춤 씽크대 3D 견적 & 포털`;
-    document.title = `${brand} — 맞춤 씽크대 3D 견적 & 포털`;
+    if (htmlTitle) htmlTitle.innerText = brand;
+    document.title = brand;
   }
 
-  // 9-2. 피앙세가구 사업자 정보 관리 폼 채우기 및 실시간 미리보기 연동
+  // 9-2. 사업자 정보 관리 폼 채우기 및 실시간 미리보기 연동
   function populateCompanyForm() {
     if (!settings) return;
     const nameEl = document.getElementById('biz-company-name');
