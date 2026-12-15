@@ -793,6 +793,10 @@ const SKETCH_PROMPT = `당신은 대한민국 맞춤 가구·인테리어 30년 
    - "storage": 일반 수납장, 다용도실 장, 세탁기장, 보조장
    - "bathroom": 화장실, 욕실, 샤워실, 바닥 타일 구역
    - "partition": 자바라, 홀딩도어, 가벽, 중문, 파티션
+0. 사진 방향:
+   - 사진이 옆으로 누워 있거나 거꾸로면, 글씨가 바로 읽히는 방향으로 돌려서 보고 판단하세요. 왼쪽·오른쪽·위·아래는 모두 돌린 뒤 기준입니다.
+   - photoRotation: 글씨가 바로 읽히려면 사진을 시계 방향으로 몇 도 돌려야 하는지 (0, 90, 180, 270).
+   - box 좌표만은 원래 받은 사진 기준으로 적으세요.
 3. 이미지 위치 좌표 (box):
    - 해당 가구/구역이 사진 내에서 차지하는 영역을 퍼센트(0~100) 좌표 { "x": 좌측%, "y": 상단%, "w": 너비%, "h": 높이% }로 정확히 추정하세요.
 
@@ -807,6 +811,13 @@ const SKETCH_PROMPT = `당신은 대한민국 맞춤 가구·인테리어 30년 
    - cookPos: 가열대 중심이 왼쪽 끝에서 몇 mm인지, cookW: 가열대 칸 폭(mm)
    - cooktopType: 가스레인지면 "gas", 인덕션/하이라이트면 "induction", 알 수 없으면 null
    - 그림으로 위치만 보이고 숫자가 없으면 그림 비율로 추정하세요. 그림에도 없으면 null로 두세요.
+   - 개수대(싱크볼), 가스레인지, 인덕션은 절대 따로 품목으로 만들지 마세요. 싱크대 품목의 sinkPos/sinkW/cookPos/cookW/cooktopType으로만 적으세요.
+   - ㄱ자·ㄷ자로 꺾인 주방은 벽마다 나누지 말고 품목 하나로 만들고 layout과 sideLength로 꺾인 쪽을 적으세요. 이때 w는 정면(가장 긴 쪽) 길이입니다.
+   - segments: 싱크대 정면(가장 긴 쪽)을 왼쪽부터 오른쪽까지 칸으로 나눈 목록. 스케치에 칸 치수가 적혀 있으면 빠짐없이 그대로 적으세요.
+     각 칸은 { "t": 종류, "w": 폭mm, "read": 사진에 숫자로 적혀 있으면 true }. 종류는 다음 중 하나:
+     "corner"(ㄱ자 코너 부분), "sink"(개수대), "cook"(가스레인지/인덕션 칸), "drawer"(서랍), "door"(일반 수납 문), "filler"(마감재·휠라, 보통 20~100mm), "open"(빈칸·오픈), "dishwasher"(식기세척기)
+     칸 폭의 합은 w와 같아야 합니다. 칸 구분이 안 보이면 빈 배열 []로 두세요.
+   - 꺾인 쪽(sideLength 방향)의 칸 치수와 메모는 notes에 적으세요.
 9. 값의 출처를 정직하게 표시하세요. 이 표시를 보고 사용자가 스케치에 무엇을 더 적어야 할지 판단합니다.
    - read: 사진에 숫자나 글씨로 직접 적혀 있어서 읽은 항목 이름 목록 (예: ["w", "h", "cooktopType"])
    - 표준 규격, 그림 비율, 짐작으로 채운 값은 read에 넣지 마세요.
@@ -815,6 +826,7 @@ const SKETCH_PROMPT = `당신은 대한민국 맞춤 가구·인테리어 30년 
 [반환 JSON 스키마]
 {
   "summary": "판독 요약 1~2문장 (한국어)",
+  "photoRotation": 0,
   "room": {
     "name": "공간명 (예: 실측 현장 전체 구역)",
     "width": 5000,
@@ -841,6 +853,7 @@ const SKETCH_PROMPT = `당신은 대한민국 맞춤 가구·인테리어 30년 
       "cookPos": 1200,
       "cookW": 600,
       "cooktopType": "gas",
+      "segments": [{ "t": "corner", "w": 600, "read": true }, { "t": "sink", "w": 900, "read": true }, { "t": "cook", "w": 600, "read": true }],
       "x": 0,
       "y": 0,
       "rot": 0,
@@ -869,6 +882,16 @@ function sourceMap(raw, keys) {
     src[k] = missing ? 'none' : (read.includes(k) ? 'read' : 'guess');
   });
   return src;
+}
+
+const SEG_TYPES = ['corner', 'sink', 'cook', 'drawer', 'door', 'filler', 'open', 'dishwasher'];
+function normSegments(list) {
+  if (!Array.isArray(list)) return [];
+  return list.map(g => ({
+    t: SEG_TYPES.includes(g && g.t) ? g.t : 'door',
+    w: toMm(g && g.w),
+    read: Boolean(g && g.read)
+  })).filter(g => g.w > 0);
 }
 
 function normalizeSketchAnalysis(parsed) {
@@ -903,7 +926,8 @@ function normalizeSketchAnalysis(parsed) {
         sinkW: pos(it.sinkW) || null,
         cookPos: pos(it.cookPos),
         cookW: pos(it.cookW) || null,
-        cooktopType: ['gas', 'induction'].includes(it.cooktopType) ? it.cooktopType : null
+        cooktopType: ['gas', 'induction'].includes(it.cooktopType) ? it.cooktopType : null,
+        segments: normSegments(it.segments)
       } : {}),
       sideLength: Math.max(0, toMm(it.sideLength) || 0),
       x: Number.isFinite(toMm(it.x)) ? toMm(it.x) : null,
@@ -922,8 +946,38 @@ function normalizeSketchAnalysis(parsed) {
     };
   });
 
+  const merged = mergeSinkParts(normalizedItems, rawItems);
+  normalizedItems.forEach(it => {
+    if (it.category !== 'sink') return;
+    const segs = it.segments || [];
+    it.src.segments = !segs.length ? 'none' : (segs.every(g => g.read) ? 'read' : 'guess');
+    if (!segs.length) return;
+    const sum = segs.reduce((a, g) => a + g.w, 0);
+    if (Math.abs(sum - it.w) > 5) {
+      it.uncertain = true;
+      it.notes = (it.notes ? it.notes + ' / ' : '') + `칸 합계 ${sum}mm가 전체 ${it.w}mm와 다름`;
+    }
+    // 칸 목록에서 개수대·가열대 위치를 채운다 (따로 적힌 값이 없을 때)
+    let x = 0;
+    segs.forEach(g => {
+      const key = g.t === 'sink' ? 'sink' : (g.t === 'cook' ? 'cook' : null);
+      if (key && (it[key + 'Pos'] === null || it.src[key + 'Pos'] === 'none')) {
+        it[key + 'Pos'] = Math.round(x + g.w / 2);
+        it.src[key + 'Pos'] = g.read ? 'read' : 'guess';
+      }
+      if (key && (it[key + 'W'] === null || it.src[key + 'W'] === 'none')) {
+        it[key + 'W'] = g.w;
+        it.src[key + 'W'] = g.read ? 'read' : 'guess';
+      }
+      x += g.w;
+    });
+  });
+
   return {
     summary: parsed.summary || `${normalizedItems.length}개 가구/구역 판독 완료`,
+    merged,
+    photoRotation: [90, 180, 270].includes(Number(parsed.photoRotation)) ? Number(parsed.photoRotation) : 0,
+    raw: parsed,
     room: {
       name: room.name || '실측 현장 공간',
       width: Math.max(1000, toMm(room.width) || 4500),
@@ -932,8 +986,89 @@ function normalizeSketchAnalysis(parsed) {
       layoutType: room.layoutType || 'I',
       src: sourceMap(room, ['width', 'depth', 'ceilingHeight'])
     },
-    items: normalizedItems
+    items: normalizedItems.filter(it => !it._drop).map(it => { delete it._drop; return it; })
   };
+}
+
+// 싱크대 정면에서 볼 때 왼쪽 끝으로부터의 거리(mm). 평면 좌표가 없으면 사진 속 위치 비율로 짐작
+function posAlongRun(main, part, partRaw) {
+  const has = o => Number.isFinite(o.x) && Number.isFinite(o.y);
+  if (has(main) && has(part)) {
+    const turned = r => r === 90 || r === 270;
+    const pw = turned(part.rot) ? part.d : part.w;
+    const pd = turned(part.rot) ? part.w : part.d;
+    const cx = part.x + pw / 2, cy = part.y + pd / 2;
+    const r = main.rot;
+    const pos = r === 0 ? cx - main.x : r === 180 ? main.x + main.w - cx : r === 90 ? main.y + main.w - cy : cy - main.y;
+    return { pos: Math.round(pos), how: 'guess' };
+  }
+  if (partRaw && partRaw.box && main.box && main.box.w > 0) {
+    const c = part.box.x + part.box.w / 2;
+    const pos = (c - main.box.x) / main.box.w * main.w;
+    return { pos: Math.round(Math.min(main.w, Math.max(0, pos))), how: 'guess' };
+  }
+  return null;
+}
+
+// AI가 개수대·가스대를 따로 품목으로 주거나, ㄱ자 주방을 벽마다 나눠 준 경우 하나로 합친다
+function mergeSinkParts(items, rawItems) {
+  const notes = [];
+  const SINK_PART = /개수대|싱크볼|씽크볼|볼\s*위치/;
+  const COOK_PART = /가스|인덕션|하이라이트|쿡탑|가열대|화구/;
+  const RUN = /하부장|싱크대|씽크대|주방장|조리대/;
+  const isPart = it => it.category === 'sink' && (SINK_PART.test(it.name) || COOK_PART.test(it.name)) && !RUN.test(it.name);
+  const runs = items.filter(it => it.category === 'sink' && !isPart(it));
+  if (!runs.length) return notes;
+  const longest = () => runs.filter(r => !r._drop).sort((a, b) => b.w - a.w)[0];
+
+  // 1. 따로 나온 개수대·가스대 → 가장 긴 싱크대 안 위치로
+  items.forEach((it, i) => {
+    if (!isPart(it)) return;
+    const main = longest();
+    if (!main || it.w >= main.w) return;
+    const isCook = COOK_PART.test(it.name);
+    const at = posAlongRun(main, it, rawItems[i]);
+    const key = isCook ? 'cook' : 'sink';
+    if (at && (main[key + 'Pos'] === null || main.src[key + 'Pos'] === 'none')) {
+      main[key + 'Pos'] = at.pos;
+      main.src[key + 'Pos'] = at.how;
+    }
+    if (main[key + 'W'] === null || main.src[key + 'W'] === 'none') {
+      main[key + 'W'] = it.w;
+      main.src[key + 'W'] = it.src.w === 'read' ? 'read' : 'guess';
+    }
+    if (isCook && !main.cooktopType) {
+      const t = /가스/.test(it.name + it.notes) ? 'gas' : (/인덕션|하이라이트/.test(it.name + it.notes) ? 'induction' : null);
+      if (t) {
+        main.cooktopType = t;
+        main.src.cooktopType = 'read';
+      }
+    }
+    it._drop = true;
+    notes.push(`AI가 따로 준 "${it.name}"을(를) "${main.name}" 안의 ${isCook ? '가열대' : '개수대'} 위치로 합침`);
+  });
+
+  // 2. 서로 직각인 싱크대 2개 → ㄱ자 1개
+  const live = runs.filter(r => !r._drop);
+  if (live.length === 2 && live.every(r => r.layout === 'I')) {
+    const [a, b] = live.slice().sort((x, y) => y.w - x.w);
+    const horiz = r => r.rot === 0 || r.rot === 180;
+    const bothPlaced = [a, b].every(r => r.src.rot !== 'none');
+    if (!bothPlaced || horiz(a) !== horiz(b)) {
+      const ib = items.indexOf(b);
+      const at = posAlongRun(a, b, rawItems[ib]) || posAlongRun(a, b, null);
+      const leftSide = at ? at.pos < a.w / 2 : true;
+      a.layout = leftSide ? 'L' : 'R';
+      a.sideLength = b.w;
+      a.src.sideLength = b.src.w === 'read' ? 'read' : 'guess';
+      a.src.layout = 'guess';
+      if (b.cookPos !== null && a.cookPos === null) a.notes = (a.notes ? a.notes + ' / ' : '') + `꺾인 쪽(${b.name})에 가열대 있음`;
+      if (b.sinkPos !== null && a.sinkPos === null) a.notes = (a.notes ? a.notes + ' / ' : '') + `꺾인 쪽(${b.name})에 개수대 있음`;
+      b._drop = true;
+      notes.push(`AI가 벽마다 따로 준 "${a.name}"·"${b.name}"을(를) ㄱ자 하나(꺾인 쪽 ${leftSide ? '왼쪽' : '오른쪽'}${at ? '' : ', 방향 짐작'})로 합침`);
+    }
+  }
+  return notes;
 }
 
 // AI 응답에서 JSON만 안전하게 꺼내기 (```json 코드블록, 앞뒤 설명문 대응)

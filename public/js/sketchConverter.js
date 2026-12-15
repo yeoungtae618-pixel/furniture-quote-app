@@ -265,7 +265,22 @@
 
     if (btnZoomIn) btnZoomIn.onclick = () => { zoomLevel = Math.min(zoomLevel + 0.2, 3); updateImageView(); };
     if (btnZoomOut) btnZoomOut.onclick = () => { zoomLevel = Math.max(zoomLevel - 0.2, 0.5); updateImageView(); };
-    if (btnRotate) btnRotate.onclick = () => { rotationDeg = (rotationDeg + 90) % 360; updateImageView(); };
+    // 화면에서만 돌리지 않고 사진 자체를 돌린다 → AI에도 돌린 사진이 간다
+    if (btnRotate) btnRotate.onclick = async () => {
+      if (!currentSketch.imageSrc) return;
+      btnRotate.disabled = true;
+      try {
+        await rotateSketch90();
+        rotationDeg = 0;
+        updateImageView();
+        renderOverlayPins();
+        if (currentSketch.items.length) setReadBadge('사진을 돌렸어요. AI 판독을 다시 누르면 돌린 사진으로 읽어요.', '#2563EB');
+      } catch (e) {
+        alert(e.message);
+      } finally {
+        btnRotate.disabled = false;
+      }
+    };
     if (btnResetView) btnResetView.onclick = () => { zoomLevel = 1; rotationDeg = 0; updateImageView(); };
 
     // 6. 방 규격 변경 바인딩
@@ -339,6 +354,8 @@
       btnResetAll.onclick = () => {
         if (confirm('스케치 인식 내용과 목록을 초기화하시겠습니까?')) {
           currentSketch.items = [];
+      currentSketch.merged = [];
+      currentSketch.raw = null;
           currentSketch.imageSrc = '';
           currentSketch.imageName = '등록된 이미지 없음';
           renderSketchWorkspace();
@@ -436,6 +453,34 @@
   /**
    * 이미지 URL 또는 DataURL을 Base64 DataURL로 변환 후 서버 AI 비전 분석 호출
    */
+  // 사진과 인식 박스를 함께 시계 방향 90도
+  async function rotateSketch90() {
+    currentSketch.imageSrc = await rotateImage(currentSketch.imageSrc);
+    currentSketch.items.forEach(it => {
+      if (!it.box) return;
+      const b = it.box;
+      it.box = { x: Math.max(0, 100 - (b.y + b.h)), y: b.x, w: b.h, h: b.w };
+    });
+  }
+
+  // 사진을 시계 방향 90도로 돌린 새 사진
+  async function rotateImage(src) {
+    const img = new Image();
+    await new Promise((resolve, reject) => {
+      img.onload = resolve;
+      img.onerror = () => reject(new Error('사진을 돌리지 못했습니다.'));
+      img.src = src;
+    });
+    const canvas = document.createElement('canvas');
+    canvas.width = img.naturalHeight;
+    canvas.height = img.naturalWidth;
+    const ctx = canvas.getContext('2d');
+    ctx.translate(canvas.width, 0);
+    ctx.rotate(Math.PI / 2);
+    ctx.drawImage(img, 0, 0);
+    return canvas.toDataURL('image/jpeg', 0.92);
+  }
+
   async function toBase64DataUrl(src) {
     if (!src) return null;
     const img = new Image();
@@ -694,6 +739,16 @@
       readStep(job, 3);
       currentSketch.room = data.analysis.room || currentSketch.room;
       currentSketch.items = data.analysis.items || [];
+      currentSketch.merged = data.analysis.merged || [];
+      currentSketch.raw = data.analysis.raw || null;
+      // AI가 사진이 누워 있다고 하면 사진을 똑바로 돌려 둔다 (다음 판독도 똑바른 사진으로)
+      const turns = (Number(data.analysis.photoRotation) || 0) / 90;
+      if (turns && currentSketch.imageSrc) {
+        try {
+          for (let i = 0; i < turns; i++) await rotateSketch90();
+          currentSketch.merged.push(`사진이 ${data.analysis.photoRotation}도 누워 있어서 똑바로 돌려 둠`);
+        } catch (e) { /* 돌리기 실패해도 결과는 그대로 */ }
+      }
       renderSketchWorkspace();
       hideResult();
       const count = currentSketch.items.length;
@@ -735,6 +790,8 @@
       currentSketch.imageSrc = e.target.result;
       currentSketch.imageName = customName || file.name;
       currentSketch.items = [];
+      currentSketch.merged = [];
+      currentSketch.raw = null;
       zoomLevel = 1;
       rotationDeg = 0;
 
@@ -860,12 +917,27 @@
   }
 
   // 값 출처 표시: 사진에서 읽음 / AI가 짐작 / 사진에 없어 기본값 / 직접 입력
+  const SEG_NAMES = { corner: '코너', sink: '개수대', cook: '가스대', drawer: '서랍', door: '수납', filler: '마감', open: '빈칸', dishwasher: '식세기' };
+  const SEG_ALIAS = [
+    [/코너|꺾/, 'corner'], [/개수|싱크|씽크|볼/, 'sink'], [/가스|가열|인덕션|쿡|화구|하이라이트/, 'cook'], [/서랍/, 'drawer'],
+    [/마감|휠라|필러|filler/i, 'filler'], [/빈|오픈|open/i, 'open'], [/식세|식기/, 'dishwasher'], [/수납|도어|문|장/, 'door']
+  ];
+  const segText = segs => (segs || []).map(g => `${SEG_NAMES[g.t] || g.t} ${g.w}`).join(', ');
+  function parseSegText(text) {
+    return String(text || '').split(/[,，\n]+/).map(part => {
+      const w = parseInt(part.replace(/[^0-9]/g, ''), 10);
+      if (!w) return null;
+      const hit = SEG_ALIAS.find(([re]) => re.test(part));
+      return { t: hit ? hit[1] : 'door', w, read: false };
+    }).filter(Boolean);
+  }
+
   const SRC_LABELS = { read: '사진', guess: 'AI 짐작', none: '기본값', user: '직접 입력' };
   const FIELD_LABELS = {
     w: '가로', d: '깊이', h: '높이', x: '방 안 위치(왼쪽에서)', y: '방 안 위치(위에서)', rot: '등 대는 벽',
     sideLength: '꺾인 길이', hasUpper: '상부장 유무', upperH: '상부장 높이', upperD: '상부장 깊이', midH: '상판~상부장 벽 높이',
-    sinkPos: '개수대 위치', sinkW: '개수대 폭', cookPos: '가열대 위치', cookW: '가열대 폭', cooktopType: '가스/인덕션 종류',
-    width: '방 가로', depth: '방 세로', ceilingHeight: '천장 높이'
+    segments: '칸 나누기', sinkPos: '개수대 위치', sinkW: '개수대 폭', cookPos: '가열대 위치', cookW: '가열대 폭', cooktopType: '가스/인덕션 종류',
+    layout: 'ㄱ자 방향', width: '방 가로', depth: '방 세로', ceilingHeight: '천장 높이'
   };
 
   // 도면 만들 때 프로그램이 대신 정하는 것 (사진 값이 없을 때)
@@ -873,10 +945,19 @@
     if (item.category !== 'sink') return [];
     const out = [];
     const missing = v => v === null || v === undefined || v === '';
+    const segs = item.segments || [];
+    if (segs.length) {
+      const sum = segs.reduce((a, g) => a + g.w, 0);
+      if (Math.abs(sum - item.w) > item.w * 0.1) out.push(`칸 합계 ${sum}mm가 가로 ${item.w}mm와 많이 달라서 칸 나누기를 쓰지 않고 3칸으로 자동 분할`);
+      else if (Math.abs(sum - item.w) > 5) out.push(`칸 합계 ${sum}mm를 가로 ${item.w}mm에 맞춰 비율로 늘이거나 줄여서 그림`);
+      if (!segs.some(g => g.t === 'cook')) out.push('칸 나누기에 가스대가 없어 가스대를 그리지 않음');
+      if (!segs.some(g => g.t === 'sink')) out.push('칸 나누기에 개수대가 없어 개수대를 그리지 않음');
+      if (!item.cooktopType) out.push('가열대 종류를 모르면 "3구 인덕션"으로 표시');
+      return out;
+    }
     if (missing(item.sinkW) || missing(item.cookW)) out.push('칸 폭을 가로의 개수대 37% · 가열대 33% · 나머지 조리대로 자동 분할');
     if (missing(item.cookPos)) out.push('가열대를 오른쪽 끝에 배치');
-    else if (!missing(item.sinkPos) && Number(item.cookPos) < Number(item.sinkPos)) out.push('사진은 가열대가 개수대보다 왼쪽이지만, 도면은 아직 개수대(왼쪽)→가열대(오른쪽) 순서로만 그림');
-    else if (Number(item.cookPos) < (Number(item.w) || 0) * 0.6) out.push('사진의 가열대 위치(' + item.cookPos + 'mm)와 달리 도면은 오른쪽 끝 칸에 그림');
+    else out.push('칸 나누기가 없어 개수대·가열대 위치로 순서만 맞추고, 남는 폭은 조리대 한 칸으로 그림');
     if (!item.cooktopType) out.push('가열대 종류를 모르면 "3구 인덕션"으로 표시');
     return out;
   }
@@ -897,8 +978,10 @@
       if (by.guess.length) groups.guess.push(`${label} · ${by.guess.join(', ')}`);
       programAssumptions(it).forEach(a => assumed.push(`${label} · ${a}`));
     });
+    const merged = currentSketch.merged || [];
+    const raw = currentSketch.raw;
     const hasSrc = Object.keys(roomSrc).length || currentSketch.items.some(it => it.src);
-    if (!hasSrc && !assumed.length) {
+    if (!hasSrc && !assumed.length && !merged.length && !raw) {
       box.style.display = 'none';
       return;
     }
@@ -909,7 +992,11 @@
       <div class="src-legend"><span class="src-tag src-read">사진</span> 사진에 적힌 걸 읽음 <span class="src-tag src-guess">AI 짐작</span> 사진에 없어 AI가 표준·그림으로 채움 <span class="src-tag src-none">기본값</span> AI도 못 채워 프로그램 기본값 <span class="src-tag src-user">직접 입력</span></div>
       <div class="src-sec src-sec-none"><b>사진에 없어 기본값으로 채운 값</b> (스케치에 적어 주세요)${list(groups.none)}</div>
       <div class="src-sec src-sec-guess"><b>AI가 짐작한 값</b> (맞는지 확인, 정확히 하려면 숫자로 적기)${list(groups.guess)}</div>
-      <div class="src-sec src-sec-prog"><b>도면 만들 때 프로그램이 임의로 정하는 것</b>${list(assumed)}</div>`;
+      <div class="src-sec src-sec-prog"><b>도면 만들 때 프로그램이 임의로 정하는 것</b>${list(assumed)}</div>
+      ${merged.length ? `<div class="src-sec src-sec-prog"><b>프로그램이 합친 것</b> (AI가 나눠서 준 것을 하나로)${list(merged)}</div>` : ''}
+      ${raw ? `<details class="src-raw"><summary>AI가 실제로 답한 내용 보기</summary><pre>${esc(JSON.stringify(raw, null, 2))}</pre><button type="button" class="btn-outline btn-sm" id="btn-copy-raw">복사</button></details>` : ''}`;
+    const copy = box.querySelector('#btn-copy-raw');
+    if (copy) copy.onclick = () => navigator.clipboard.writeText(JSON.stringify(raw, null, 2)).then(() => { copy.textContent = '복사됨'; }).catch(() => {});
   }
 
   function renderItemsTable() {
@@ -945,6 +1032,7 @@
           ${num('꺾인 길이', 'sideLength', item.sideLength || 0, item)}
           ${item.category === 'sink' ? `<label class="src-field${item.src && item.src.hasUpper ? ' src-' + item.src.hasUpper : ''}">상부장${tag(item, 'hasUpper')}<select data-k="hasUpper" class="form-control">${options({ 1: '있음', 0: '없음' }, item.hasUpper === false ? 0 : 1)}</select></label>${num('상부 높이', 'upperH', item.upperH || 700, item)}${num('상부 깊이', 'upperD', item.upperD || 350, item)}${num('벽면 높이', 'midH', item.midH || 650, item)}
           ${num('개수대 중심', 'sinkPos', item.sinkPos, item)}${num('개수대 폭', 'sinkW', item.sinkW, item)}${num('가열대 중심', 'cookPos', item.cookPos, item)}${num('가열대 폭', 'cookW', item.cookW, item)}
+          <label class="src-field seg-field${item.src && item.src.segments ? ' src-' + item.src.segments : ''}">칸 나누기 (왼쪽부터, 예: 코너 600, 개수대 900, 서랍 500, 가스대 600, 마감 20)${tag(item, 'segments')}<input type="text" data-k="segments" class="form-control" value="${esc(segText(item.segments))}" placeholder="비우면 개수대·조리대·가스대 3칸으로 자동"></label>
           <label class="src-field${item.src && item.src.cooktopType ? ' src-' + item.src.cooktopType : ''}">가열대 종류${tag(item, 'cooktopType')}<select data-k="cooktopType" class="form-control">${options({ '': '모름', gas: '가스레인지', induction: '인덕션' }, item.cooktopType || '')}</select></label>` : ''}
           ${num('왼쪽에서', 'x', item.x, item)}${num('위에서', 'y', item.y, item)}
           <label class="src-field${item.src && item.src.rot ? ' src-' + item.src.rot : ''}">벽면${tag(item, 'rot')}<select data-k="rot" class="form-control">${options({ 0: '위쪽 벽', 90: '왼쪽 벽', 180: '아래쪽 벽', 270: '오른쪽 벽' }, item.rot || 0)}</select></label>
@@ -958,6 +1046,7 @@
           else if (['w', 'd', 'h', 'sideLength', 'rot', 'upperH', 'upperD', 'midH'].includes(key)) item[key] = Math.max(0, parseInt(el.value, 10) || 0);
           else if (['x', 'y', 'sinkPos', 'sinkW', 'cookPos', 'cookW'].includes(key)) item[key] = el.value === '' ? null : Math.max(0, parseInt(el.value, 10) || 0);
           else if (key === 'cooktopType') item[key] = el.value || null;
+          else if (key === 'segments') item.segments = parseSegText(el.value);
           else item[key] = el.value;
           if (item.src && item.src[key] !== undefined) {
             item.src[key] = 'user';
@@ -1111,6 +1200,8 @@
       initSketchConverter();
       currentSketch.room = { ...currentSketch.room, ...saved.room };
       currentSketch.items = saved.items || [];
+      currentSketch.merged = [];
+      currentSketch.raw = null;
       currentSketch.imageName = saved.imageName || '';
       currentSketch.imageSrc = image || '';
       renderSketchWorkspace();
@@ -1124,6 +1215,8 @@
   window.restoreSketch = plan => {
     currentSketch.room = { ...currentSketch.room, ...plan.room };
     currentSketch.items = JSON.parse(JSON.stringify(plan.items || []));
+    currentSketch.merged = [];
+    currentSketch.raw = null;
     currentSketch.imageSrc = '';
     currentSketch.imageName = '저장된 스케치';
     if (document.getElementById('sketch-items-list')) {
@@ -1139,6 +1232,31 @@
   /**
    * 0. 스케치 데이터를 state.items 및 통합 스펙으로 동기화
    */
+  function validSegs(it) {
+    const segs = (it.segments || []).filter(g => g && g.w > 0);
+    if (!segs.length) return null;
+    const sum = segs.reduce((a, g) => a + g.w, 0);
+    return Math.abs(sum - it.w) <= it.w * 0.1 ? segs : null;
+  }
+
+  // 칸 목록이 없을 때: 개수대·가열대 위치로 3칸 순서 정하기
+  function orderFromPositions(it, sinkW, cookW) {
+    const has = v => v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v));
+    if (!has(it.cookPos) && !has(it.sinkPos)) return null;
+    const w = it.w;
+    const cookPos = has(it.cookPos) ? Number(it.cookPos) : (Number(it.sinkPos) < w / 2 ? w - cookW / 2 : cookW / 2);
+    const sinkPos = has(it.sinkPos) ? Number(it.sinkPos) : (cookPos < w / 2 ? w - sinkW / 2 : sinkW / 2);
+    const [a, b] = sinkPos <= cookPos ? [['sink', sinkPos, sinkW], ['cook', cookPos, cookW]] : [['cook', cookPos, cookW], ['sink', sinkPos, sinkW]];
+    const gaps = {
+      first: a[1] - a[2] / 2,
+      mid: (b[1] - b[2] / 2) - (a[1] + a[2] / 2),
+      last: w - (b[1] + b[2] / 2)
+    };
+    const where = Object.keys(gaps).sort((x, y) => gaps[y] - gaps[x])[0];
+    const order = where === 'first' ? ['prep', a[0], b[0]] : (where === 'mid' ? [a[0], 'prep', b[0]] : [a[0], b[0], 'prep']);
+    return order.join(',');
+  }
+
   function syncSketchToStateItems() {
     if (!window.state || !window.woodpeckerApp) return false;
     const st = window.state;
@@ -1184,6 +1302,13 @@
           sinkBay = Math.round(sinkBay * k);
           cookBay = it.w - sinkBay;
         }
+        const segs = isSink ? validSegs(it) : null;
+        if (segs) {
+          const sumOf = t => segs.filter(g => g.t === t).reduce((a, g) => a + g.w, 0);
+          if (sumOf('sink')) sinkBay = sumOf('sink');
+          if (sumOf('cook')) cookBay = sumOf('cook');
+        }
+        const bayOrder = isSink && !segs ? orderFromPositions(it, sinkBay, cookBay) : null;
         if (isSink) it._bays = [sinkBay, cookBay];
         const p = placed[idx];
         const tallType = /냉장고/.test(it.name) ? 'fridge' : (/팬트리|수납/.test(it.name) ? 'pantry' : 'appliance');
@@ -1217,6 +1342,8 @@
             upperHeight: isSink ? it.upperH : 700,
             upperDepth: isSink ? it.upperD : 350,
             midwayHeight: isSink ? it.midH : 650,
+            segments: segs ? segs.map(g => ({ t: g.t, w: g.w })) : null,
+            bayOrder: bayOrder,
             ...(isSink && it.cooktopType ? { cooktopType: it.cooktopType === 'gas' ? 'gas_3' : (base.cooktopType === 'gas_3' ? 'black_ind' : base.cooktopType) } : {}),
             floorPos: { x: p.x, y: p.y, rot: p.rot, w: it.w, d: it.d, roomW: room.width, roomD: room.depth }
           }
@@ -1558,6 +1685,7 @@
       .sketch-item-head { display:grid; grid-template-columns:20px minmax(90px,130px) 1fr auto; gap:6px; align-items:center; }
       .sketch-item-grid { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:6px; }
       .sketch-item-grid label { font-size:11px; color:var(--text-secondary); min-width:0; }
+      .sketch-item-grid .seg-field { grid-column:1 / -1; }
       .sketch-item-row .form-control { width:100%; min-width:0; font-size:12px; padding:6px; box-sizing:border-box; }
       .sketch-empty { text-align:center; padding:24px; color:var(--text-tertiary); }
       .src-tag { display:inline-block; margin-left:4px; padding:0 5px; border-radius:4px; font-size:10px; font-weight:700; line-height:16px; vertical-align:middle; }
@@ -1579,6 +1707,9 @@
       .src-sec-guess b { color:#B45309; }
       .src-sec-prog b { color:#334155; }
       .src-ok { color:var(--text-tertiary); padding-left:4px; }
+      .src-raw { margin-top:10px; }
+      .src-raw summary { cursor:pointer; font-weight:700; color:var(--brand); }
+      .src-raw pre { max-height:260px; overflow:auto; background:#0F172A; color:#E2E8F0; font-size:11px; padding:8px; border-radius:6px; white-space:pre-wrap; word-break:break-all; }
       .sketch-item-row.active-row {
         background: #FEF3C7 !important;
         outline: 2px solid #F59E0B;
