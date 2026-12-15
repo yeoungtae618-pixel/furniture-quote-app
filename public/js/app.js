@@ -540,7 +540,9 @@ document.addEventListener('DOMContentLoaded', async () => {
       sinkBayWidth: Math.round((catMeta.defaultW || 1800) * 0.37),
       cooktopBayWidth: Math.round((catMeta.defaultW || 1800) * 0.33),
       prepBayWidth: (catMeta.defaultW || 1800) - Math.round((catMeta.defaultW || 1800) * 0.37) - Math.round((catMeta.defaultW || 1800) * 0.33),
-      hasUpperCabinets: catMeta.hasUpper !== false
+      hasUpperCabinets: catMeta.hasUpper !== false,
+      segments: null,
+      bayOrder: null
     };
 
     if (categoryId === 'wardrobe') {
