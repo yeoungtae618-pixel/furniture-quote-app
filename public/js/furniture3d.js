@@ -3224,7 +3224,8 @@ class Furniture3DEngine {
     hole.absarc(hx2 - r, hyBot + r, r, Math.PI * 1.5, 0, false);
     hole.lineTo(hx2, hyTop - r);
     hole.absarc(hx2 - r, hyTop - r, r, 0, Math.PI / 2, false);
-    shape.holes.push(hole);
+    // 정면에 개수대 칸이 없으면(개수대가 꺾인 쪽) 정면 상판은 뚫지 않는다 — 볼 없이 구멍만 나던 문제
+    if (!this._customRun || runSink) shape.holes.push(hole);
     if (this._wingSink) {
       // 꺾인 쪽 개수대 타공 (z 방향으로 긴 사각형)
       const ws = this._wingSink;
