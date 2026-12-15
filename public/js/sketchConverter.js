@@ -917,19 +917,20 @@
   }
 
   // 값 출처 표시: 사진에서 읽음 / AI가 짐작 / 사진에 없어 기본값 / 직접 입력
-  const SEG_NAMES = { corner: '코너', sink: '개수대', cook: '가스대', drawer: '서랍', door: '수납', filler: '마감', open: '빈칸', dishwasher: '식세기', hood: '후드' };
+  const SEG_NAMES = { corner: '코너', sink: '개수대', cook: '가스대', drawer: '서랍', door: '수납', filler: '마감', open: '빈칸', dishwasher: '식세기', hood: '후드', micro: '전자레인지', spice: '양념장' };
   const SEG_ALIAS = [
     [/후드/, 'hood'],
-    [/코너|꺾/, 'corner'], [/개수|싱크|씽크|볼/, 'sink'], [/가스|가열|인덕션|쿡|화구|하이라이트/, 'cook'], [/서랍/, 'drawer'],
+    [/코너|꺾/, 'corner'], [/개수|싱크|씽크|볼/, 'sink'], [/전자|오븐/, 'micro'], [/가스|가열|인덕션|쿡|화구|하이라이트/, 'cook'], [/양념/, 'spice'], [/서랍/, 'drawer'],
     [/마감|휠라|필러|filler/i, 'filler'], [/빈|오픈|open/i, 'open'], [/식세|식기/, 'dishwasher'], [/수납|도어|문|장/, 'door']
   ];
-  const segText = segs => (segs || []).map(g => `${SEG_NAMES[g.t] || g.t} ${g.w}`).join(', ');
+  const segText = segs => (segs || []).map(g => `${SEG_NAMES[g.t] || g.t}${g.under === 'drawer' ? '(밑 서랍)' : ''} ${g.w}`).join(', ');
   function parseSegText(text) {
     return String(text || '').split(/[,，\n]+/).map(part => {
       const w = parseInt(part.replace(/[^0-9]/g, ''), 10);
       if (!w) return null;
-      const hit = SEG_ALIAS.find(([re]) => re.test(part));
-      return { t: hit ? hit[1] : 'door', w, read: false };
+      const hit = SEG_ALIAS.find(([re]) => re.test(part.replace(/\(밑\s*서랍\)/, '')));
+      const t = hit ? hit[1] : 'door';
+      return { t, w, read: false, ...((t === 'cook' || t === 'micro') && /밑\s*서랍/.test(part) ? { under: 'drawer' } : {}) };
     }).filter(Boolean);
   }
 
@@ -937,7 +938,7 @@
   const FIELD_LABELS = {
     w: '가로', d: '깊이', h: '높이', x: '방 안 위치(왼쪽에서)', y: '방 안 위치(위에서)', rot: '등 대는 벽',
     sideLength: '꺾인 길이', hasUpper: '상부장 유무', upperH: '상부장 높이', upperD: '상부장 깊이', midH: '상판~상부장 벽 높이',
-    segments: '칸 나누기', upperSegments: '상부장 칸 나누기', hoodType: '후드 종류', sinkPos: '개수대 위치', sinkW: '개수대 폭', cookPos: '가열대 위치', cookW: '가열대 폭', cooktopType: '가스/인덕션 종류',
+    segments: '칸 나누기', upperSegments: '상부장 칸 나누기', wingSegments: '꺾인 쪽 칸 나누기', wingUpperSegments: '꺾인 쪽 상부장 칸', moldH: '몰딩 높이', backShelf: '뒷선반 깊이', hoodType: '후드 종류', sinkPos: '개수대 위치', sinkW: '개수대 폭', cookPos: '가열대 위치', cookW: '가열대 폭', cooktopType: '가스/인덕션 종류',
     layout: 'ㄱ자 방향', width: '방 가로', depth: '방 세로', ceilingHeight: '천장 높이'
   };
 
@@ -951,8 +952,11 @@
       const sum = segs.reduce((a, g) => a + g.w, 0);
       if (Math.abs(sum - item.w) > item.w * 0.1) out.push(`칸 합계 ${sum}mm가 가로 ${item.w}mm와 많이 달라서 칸 나누기를 쓰지 않고 3칸으로 자동 분할`);
       else if (Math.abs(sum - item.w) > 5) out.push(`칸 합계 ${sum}mm를 가로 ${item.w}mm에 맞춰 비율로 늘이거나 줄여서 그림`);
-      if (!segs.some(g => g.t === 'cook')) out.push('칸 나누기에 가스대가 없어 가스대를 그리지 않음');
-      if (!segs.some(g => g.t === 'sink')) out.push('칸 나누기에 개수대가 없어 개수대를 그리지 않음');
+      const wing = item.layout !== 'I' ? (item.wingSegments || []) : [];
+      if (item.layout !== 'I' && !wing.length) out.push('꺾인 쪽 칸 나누기가 없어 꺾인 쪽은 문짝만 그림');
+      if (wing.length && item.sideLength && Math.abs(wing.reduce((a, g) => a + g.w, 0) - item.sideLength) > item.sideLength * 0.1) out.push('꺾인 쪽 칸 합계가 꺾인 길이와 많이 달라서 꺾인 쪽 칸 나누기를 쓰지 않음');
+      if (!segs.concat(wing).some(g => g.t === 'cook')) out.push('칸 나누기에 가스대가 없어 가스대를 그리지 않음');
+      if (!segs.concat(wing).some(g => g.t === 'sink')) out.push('칸 나누기에 개수대가 없어 개수대를 그리지 않음');
       if (!item.cooktopType) out.push('가열대 종류를 모르면 "3구 인덕션"으로 표시');
       upperNotes(item, out);
       return out;
@@ -972,7 +976,7 @@
     else {
       const sum = ups.reduce((a, g) => a + g.w, 0);
       if (Math.abs(sum - item.w) > item.w * 0.1) out.push(`상부장 칸 합계 ${sum}mm가 가로 ${item.w}mm와 많이 달라서 상부장 칸 나누기를 쓰지 않음`);
-      if (!ups.some(g => g.t === 'hood')) out.push('상부장 칸 나누기에 후드가 없어 후드를 그리지 않음');
+      if (!ups.concat(item.wingUpperSegments || []).some(g => g.t === 'hood')) out.push('상부장 칸 나누기에 후드가 없어 후드를 그리지 않음');
     }
   }
 
@@ -1048,6 +1052,9 @@
           ${num('개수대 중심', 'sinkPos', item.sinkPos, item)}${num('개수대 폭', 'sinkW', item.sinkW, item)}${num('가열대 중심', 'cookPos', item.cookPos, item)}${num('가열대 폭', 'cookW', item.cookW, item)}
           <label class="src-field seg-field${item.src && item.src.segments ? ' src-' + item.src.segments : ''}">칸 나누기 (왼쪽부터, 예: 코너 600, 개수대 900, 서랍 500, 가스대 600, 마감 20)${tag(item, 'segments')}<input type="text" data-k="segments" class="form-control" value="${esc(segText(item.segments))}" placeholder="비우면 개수대·조리대·가스대 3칸으로 자동"></label>
           <label class="src-field seg-field${item.src && item.src.upperSegments ? ' src-' + item.src.upperSegments : ''}">상부장 칸 나누기 (왼쪽부터, 예: 코너 600, 수납 900, 후드 600)${tag(item, 'upperSegments')}<input type="text" data-k="upperSegments" class="form-control" value="${esc(segText(item.upperSegments))}" placeholder="비우면 하부장 칸에 맞춰 그림"></label>
+          <label class="src-field seg-field${item.src && item.src.wingSegments ? ' src-' + item.src.wingSegments : ''}">꺾인 쪽 칸 나누기 (코너부터 끝까지, 예: 코너 1040, 수납 440, 가스대(밑 서랍) 600, 양념장 180, 마감 20)${tag(item, 'wingSegments')}<input type="text" data-k="wingSegments" class="form-control" value="${esc(segText(item.wingSegments))}" placeholder="ㄱ자일 때 꺾인 쪽 칸"></label>
+          <label class="src-field seg-field${item.src && item.src.wingUpperSegments ? ' src-' + item.src.wingUpperSegments : ''}">꺾인 쪽 상부장 칸 (코너부터, 예: 빈칸 1735, 마감 20, 후드 925, 마감 20, 빈칸 20)${tag(item, 'wingUpperSegments')}<input type="text" data-k="wingUpperSegments" class="form-control" value="${esc(segText(item.wingUpperSegments))}" placeholder="비우면 꺾인 쪽 상부장 없음"></label>
+          ${num('몰딩 높이', 'moldH', item.moldH, item)}${num('뒷선반 깊이', 'backShelf', item.backShelf, item)}
           <label class="src-field${item.src && item.src.hoodType ? ' src-' + item.src.hoodType : ''}">후드${tag(item, 'hoodType')}<select data-k="hoodType" class="form-control">${options({ '': '모름', hidden: '상부장 안 (히든)', chimney: '침니 (벽걸이)' }, item.hoodType || '')}</select></label>
           <label class="src-field${item.src && item.src.cooktopType ? ' src-' + item.src.cooktopType : ''}">가열대 종류${tag(item, 'cooktopType')}<select data-k="cooktopType" class="form-control">${options({ '': '모름', gas: '가스레인지', induction: '인덕션' }, item.cooktopType || '')}</select></label>` : ''}
           ${num('왼쪽에서', 'x', item.x, item)}${num('위에서', 'y', item.y, item)}
@@ -1060,10 +1067,12 @@
           const key = el.dataset.k;
           if (key === 'hasUpper') item.hasUpper = el.value === '1';
           else if (['w', 'd', 'h', 'sideLength', 'rot', 'upperH', 'upperD', 'midH'].includes(key)) item[key] = Math.max(0, parseInt(el.value, 10) || 0);
-          else if (['x', 'y', 'sinkPos', 'sinkW', 'cookPos', 'cookW'].includes(key)) item[key] = el.value === '' ? null : Math.max(0, parseInt(el.value, 10) || 0);
+          else if (['x', 'y', 'sinkPos', 'sinkW', 'cookPos', 'cookW', 'moldH', 'backShelf'].includes(key)) item[key] = el.value === '' ? null : Math.max(0, parseInt(el.value, 10) || 0);
           else if (key === 'cooktopType') item[key] = el.value || null;
           else if (key === 'segments') item.segments = parseSegText(el.value);
           else if (key === 'upperSegments') item.upperSegments = parseSegText(el.value).map(g => (g.t === 'door' || g.t === 'hood' || g.t === 'open' || g.t === 'filler' || g.t === 'corner') ? g : { ...g, t: 'door' });
+          else if (key === 'wingSegments') item.wingSegments = parseSegText(el.value);
+          else if (key === 'wingUpperSegments') item.wingUpperSegments = parseSegText(el.value).map(g => (g.t === 'door' || g.t === 'hood' || g.t === 'open' || g.t === 'filler' || g.t === 'corner') ? g : { ...g, t: 'door' });
           else if (key === 'hoodType') item.hoodType = el.value || null;
           else item[key] = el.value;
           if (item.src && item.src[key] !== undefined) {
@@ -1257,6 +1266,16 @@
     return Math.abs(sum - it.w) <= it.w * 0.1 ? segs : null;
   }
 
+  // 꺾인 쪽 칸 목록 (코너부터). 꺾인 길이와 크게 다르면 쓰지 않는다
+  function validWing(list, sideLength) {
+    const segs = (list || []).filter(g => g && g.w > 0);
+    if (!segs.length) return null;
+    const sum = segs.reduce((a, g) => a + g.w, 0);
+    const L = Number(sideLength) || sum;
+    if (Math.abs(sum - L) > L * 0.1) return null;
+    return segs.map(g => ({ t: g.t, w: g.w, ...(g.under ? { under: g.under } : {}) }));
+  }
+
   // 칸 목록이 없을 때: 개수대·가열대 위치로 3칸 순서 정하기
   function orderFromPositions(it, sinkW, cookW) {
     const has = v => v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v));
@@ -1370,7 +1389,11 @@
             upperHeight: isSink ? it.upperH : 700,
             upperDepth: isSink ? it.upperD : 350,
             midwayHeight: isSink ? it.midH : 650,
-            segments: segs ? segs.map(g => ({ t: g.t, w: g.w })) : null,
+            segments: segs ? segs.map(g => ({ t: g.t, w: g.w, ...(g.under ? { under: g.under } : {}) })) : null,
+            wingSegments: isSink && effLayout !== 'I' ? validWing(it.wingSegments, it.sideLength) : null,
+            wingUpperSegments: isSink && effLayout !== 'I' ? validWing(it.wingUpperSegments, it.sideLength) : null,
+            moldHeight: isSink && it.moldH ? it.moldH : null,
+            backShelf: isSink && it.backShelf ? it.backShelf : null,
             wingDepth: segs && effLayout === 'L' && segs[0].t === 'corner' ? segs[0].w : (segs && effLayout === 'R' && segs[segs.length - 1].t === 'corner' ? segs[segs.length - 1].w : null),
             upperSegments: isSink && (it.upperSegments || []).length ? it.upperSegments.map(g => ({ t: g.t, w: g.w })) : null,
             ...(isSink && it.hoodType ? { hoodType: it.hoodType } : {}),
