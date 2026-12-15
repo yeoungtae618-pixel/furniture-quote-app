@@ -916,6 +916,17 @@ const segSum = list => (list || []).reduce((a, g) => a + g.w, 0);
 const segSrc = list => (!list || !list.length ? 'none' : (list.every(g => g.read) ? 'read' : 'guess'));
 
 function normalizeSketchAnalysis(parsed) {
+  // AI가 답 전체를 [ {...} ] 배열로 감싸서 주는 경우가 있다 (Gemini 3.5에서 확인) → 풀어서 합친다
+  if (Array.isArray(parsed)) {
+    const objs = parsed.filter(o => o && typeof o === 'object');
+    if (objs.some(o => Array.isArray(o.items))) {
+      const first = objs.find(o => Array.isArray(o.items));
+      parsed = { ...first, items: objs.flatMap(o => (Array.isArray(o.items) ? o.items : [])) };
+    } else {
+      parsed = { items: objs };
+    }
+  }
+  if (parsed && !Array.isArray(parsed.items) && parsed.result && typeof parsed.result === 'object') parsed = parsed.result;
   parsed = parsed || {};
   const room = parsed.room || {};
   const ceilH = toMm(room.ceilingHeight) || 2350;
