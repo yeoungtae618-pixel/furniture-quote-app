@@ -815,12 +815,18 @@ const SKETCH_PROMPT = `당신은 대한민국 맞춤 가구·인테리어 30년 
    - ㄱ자·ㄷ자로 꺾인 주방은 벽마다 나누지 말고 품목 하나로 만들고 layout과 sideLength로 꺾인 쪽을 적으세요. 이때 w는 정면(가장 긴 쪽) 길이입니다.
    - segments: 싱크대 정면(가장 긴 쪽)을 왼쪽부터 오른쪽까지 칸으로 나눈 목록. 스케치에 칸 치수가 적혀 있으면 빠짐없이 그대로 적으세요.
      각 칸은 { "t": 종류, "w": 폭mm, "read": 사진에 숫자로 적혀 있으면 true }. 종류는 다음 중 하나:
-     "corner"(ㄱ자 코너 부분), "sink"(개수대), "cook"(가스레인지/인덕션 칸), "drawer"(서랍), "door"(일반 수납 문), "filler"(마감재·휠라, 보통 20~100mm), "open"(빈칸·오픈), "dishwasher"(식기세척기)
+     "corner"(ㄱ자 코너 부분), "sink"(개수대), "cook"(가스레인지/인덕션 칸), "drawer"(서랍), "door"(일반 수납 문), "filler"(마감재·휠라, 보통 20~100mm), "open"(빈칸·오픈), "dishwasher"(식기세척기), "micro"(전자레인지·오븐 자리), "spice"(양념장·좁은 빼는 장)
+     가스대·전자레인지 칸 밑이 서랍이면 그 칸에 "under": "drawer"를 붙이세요.
      칸 폭의 합은 w와 같아야 합니다. 칸 구분이 안 보이면 빈 배열 []로 두세요.
    - upperSegments: 상부장 정면을 왼쪽부터 오른쪽까지 칸으로 나눈 목록. 형식은 segments와 같고 종류는 "door"(상부장 문), "hood"(후드가 들어가는 칸), "open"(상부장 없는 빈칸), "filler"(마감), "corner"(코너). 합은 w와 같아야 합니다. 상부장 칸 치수가 적혀 있으면 빠짐없이 적으세요. 상부장이 없거나 칸 구분이 안 보이면 [].
    - hoodType: 후드가 상부장 안에 들어가면(히든·빌트인·슬라이딩 후드) "hidden", 벽에 거는 침니 후드면 "chimney", 언급이 없으면 null.
    - 상부장 높이·깊이가 적혀 있으면 upperH·upperD에 꼭 적고 read에 넣으세요.
-   - 꺾인 쪽(sideLength 방향)의 칸 치수와 메모는 notes에 적으세요.
+   - ㄱ자·ㄷ자는 꺾인 쪽도 반드시 칸으로 적으세요. 메모(notes)에만 적고 빠뜨리면 안 됩니다. 가스대·후드가 꺾인 쪽에 있는 경우가 많습니다.
+     wingSegments: 꺾인 쪽 하부장 칸 목록. 코너에서 시작해서 꺾인 쪽 끝까지 순서대로. 형식은 segments와 같고 합은 sideLength와 같아야 합니다. 첫 칸은 보통 "corner"이고, 그 폭은 정면 하부장 깊이까지 포함한 길이입니다 (예: 문 앞 440 + 깊이 600 = 1040).
+     wingUpperSegments: 꺾인 쪽 상부장 칸 목록. 코너에서 시작. 꺾인 쪽에 상부장이 없고 후드만 있으면 후드 앞뒤는 "open"으로 채워 합이 sideLength가 되게 하세요. 없으면 [].
+     후드 칸("hood")은 후드가 실제로 있는 쪽 목록(정면이면 upperSegments, 꺾인 쪽이면 wingUpperSegments)에 넣으세요. 후드 박스 폭(예: 965)을 칸 폭으로 하고, 양옆 마감판(EP)은 "filler"로 적으세요.
+   - moldH: 상부장 위 천장 몰딩 높이가 적혀 있으면 mm (예: 90). 전체 높이(바닥~천장, 예: 2290)가 적혀 있으면 room.ceilingHeight에 적으세요.
+   - backShelf: 상판 뒤 선반(뒷선반) 깊이가 적혀 있으면 mm (예: 100), 없으면 null.
 9. 값의 출처를 정직하게 표시하세요. 이 표시를 보고 사용자가 스케치에 무엇을 더 적어야 할지 판단합니다.
    - read: 사진에 숫자나 글씨로 직접 적혀 있어서 읽은 항목 이름 목록 (예: ["w", "h", "cooktopType"])
    - 표준 규격, 그림 비율, 짐작으로 채운 값은 read에 넣지 마세요.
@@ -859,6 +865,10 @@ const SKETCH_PROMPT = `당신은 대한민국 맞춤 가구·인테리어 30년 
       "segments": [{ "t": "corner", "w": 600, "read": true }, { "t": "sink", "w": 900, "read": true }, { "t": "cook", "w": 600, "read": true }],
       "upperSegments": [{ "t": "corner", "w": 600, "read": true }, { "t": "door", "w": 900, "read": true }, { "t": "hood", "w": 600, "read": true }],
       "hoodType": "hidden",
+      "wingSegments": [],
+      "wingUpperSegments": [],
+      "moldH": null,
+      "backShelf": null,
       "x": 0,
       "y": 0,
       "rot": 0,
@@ -889,15 +899,21 @@ function sourceMap(raw, keys) {
   return src;
 }
 
-const SEG_TYPES = ['corner', 'sink', 'cook', 'drawer', 'door', 'filler', 'open', 'dishwasher', 'hood'];
+const SEG_TYPES = ['corner', 'sink', 'cook', 'drawer', 'door', 'filler', 'open', 'dishwasher', 'hood', 'micro', 'spice'];
 function normSegments(list) {
   if (!Array.isArray(list)) return [];
-  return list.map(g => ({
-    t: SEG_TYPES.includes(g && g.t) ? g.t : 'door',
-    w: toMm(g && g.w),
-    read: Boolean(g && g.read)
-  })).filter(g => g.w > 0);
+  return list.map(g => {
+    const out = {
+      t: SEG_TYPES.includes(g && g.t) ? g.t : 'door',
+      w: toMm(g && g.w),
+      read: Boolean(g && g.read)
+    };
+    if (g && g.under === 'drawer' && (out.t === 'cook' || out.t === 'micro')) out.under = 'drawer';
+    return out;
+  }).filter(g => g.w > 0);
 }
+const segSum = list => (list || []).reduce((a, g) => a + g.w, 0);
+const segSrc = list => (!list || !list.length ? 'none' : (list.every(g => g.read) ? 'read' : 'guess'));
 
 function normalizeSketchAnalysis(parsed) {
   parsed = parsed || {};
@@ -911,7 +927,7 @@ function normalizeSketchAnalysis(parsed) {
     const w = toMm(it.w);
     const keys = ['w', 'd', 'h', 'x', 'y', 'rot'];
     if (['L', 'R', 'U'].includes(it.layout)) keys.push('sideLength');
-    if (cat === 'sink') keys.push('hasUpper', 'upperH', 'upperD', 'midH', 'sinkPos', 'sinkW', 'cookPos', 'cookW', 'cooktopType', 'hoodType');
+    if (cat === 'sink') keys.push('hasUpper', 'upperH', 'upperD', 'midH', 'sinkPos', 'sinkW', 'cookPos', 'cookW', 'cooktopType', 'hoodType', 'moldH', 'backShelf');
     const pos = v => (Number.isFinite(toMm(v)) && toMm(v) >= 0 ? toMm(v) : null);
     return {
       id: 'sk_ai_' + Date.now() + '_' + idx,
@@ -934,7 +950,11 @@ function normalizeSketchAnalysis(parsed) {
         cooktopType: ['gas', 'induction'].includes(it.cooktopType) ? it.cooktopType : null,
         segments: normSegments(it.segments),
         upperSegments: normSegments(it.upperSegments),
-        hoodType: ['hidden', 'chimney'].includes(it.hoodType) ? it.hoodType : null
+        wingSegments: normSegments(it.wingSegments),
+        wingUpperSegments: normSegments(it.wingUpperSegments),
+        hoodType: ['hidden', 'chimney'].includes(it.hoodType) ? it.hoodType : null,
+        moldH: toMm(it.moldH) > 0 && toMm(it.moldH) < 600 ? toMm(it.moldH) : null,
+        backShelf: toMm(it.backShelf) > 0 && toMm(it.backShelf) < 400 ? toMm(it.backShelf) : null
       } : {}),
       sideLength: Math.max(0, toMm(it.sideLength) || 0),
       x: Number.isFinite(toMm(it.x)) ? toMm(it.x) : null,
@@ -971,7 +991,58 @@ function normalizeSketchAnalysis(parsed) {
       it.notes = (it.notes ? it.notes + ' / ' : '') + `AI가 일자로 답했지만 칸에 코너가 있어 ㄱ자(${cornerSide === 'L' ? '왼쪽' : '오른쪽'})로 맞춤`;
     }
     const ups = it.upperSegments || [];
-    it.src.upperSegments = !ups.length ? 'none' : (ups.every(g => g.read) ? 'read' : 'guess');
+    it.src.upperSegments = segSrc(ups);
+    // 꺾인 쪽 칸: 코너가 끝에 오면 코너부터 오도록 뒤집는다
+    let wing = it.wingSegments || [];
+    let wingUp = it.wingUpperSegments || [];
+    if (wing.length > 1 && wing[wing.length - 1].t === 'corner' && wing[0].t !== 'corner') {
+      wing = wing.slice().reverse();
+      wingUp = wingUp.slice().reverse();
+    }
+    it.wingSegments = wing;
+    it.wingUpperSegments = wingUp;
+    it.src.wingSegments = segSrc(wing);
+    it.src.wingUpperSegments = segSrc(wingUp);
+    if (wing.length) {
+      const ws = segSum(wing);
+      if (it.layout === 'I') {
+        it.layout = segs.length && segs[segs.length - 1].t === 'corner' ? 'R' : 'L';
+        it.src.layout = 'guess';
+        it.notes = (it.notes ? it.notes + ' / ' : '') + `꺾인 쪽 칸이 있어 ㄱ자(${it.layout === 'L' ? '왼쪽' : '오른쪽'})로 맞춤`;
+      }
+      if (!it.sideLength) {
+        it.sideLength = ws;
+        it.src.sideLength = it.src.wingSegments;
+      } else if (Math.abs(ws - it.sideLength) > 5) {
+        it.uncertain = true;
+        it.notes = (it.notes ? it.notes + ' / ' : '') + `꺾인 쪽 칸 합계 ${ws}mm가 꺾인 길이 ${it.sideLength}mm와 다름`;
+      }
+      const wc = wing.find(g => g.t === 'cook');
+      if (wc && !segs.some(g => g.t === 'cook') && (it.cookW === null || it.src.cookW === 'none')) {
+        it.cookW = wc.w;
+        it.src.cookW = wc.read ? 'read' : 'guess';
+      }
+    }
+    if (wingUp.length) {
+      const wus = segSum(wingUp);
+      if (it.sideLength && Math.abs(wus - it.sideLength) > 5) {
+        it.uncertain = true;
+        it.notes = (it.notes ? it.notes + ' / ' : '') + `꺾인 쪽 상부장 칸 합계 ${wus}mm가 꺾인 길이 ${it.sideLength}mm와 다름`;
+      }
+      if (wingUp.some(g => g.t === 'hood') && !it.hoodType) {
+        it.hoodType = 'hidden';
+        it.src.hoodType = 'guess';
+      }
+    }
+    // 몰딩 높이가 적혀 있고 벽 높이가 없으면: 천장 - 하부장 - 상부장 - 몰딩
+    if (it.moldH && it.src.midH !== 'read' && it.hasUpper) {
+      const mid = ceilH - it.h - it.upperH - it.moldH;
+      if (mid >= 300 && mid <= 1000) {
+        it.midH = mid;
+        it.src.midH = 'guess';
+        it.notes = (it.notes ? it.notes + ' / ' : '') + `벽면 높이 ${mid} = 천장 ${ceilH} - 하부 ${it.h} - 상부 ${it.upperH} - 몰딩 ${it.moldH}`;
+      }
+    }
     if (ups.length) {
       const us = ups.reduce((a, g) => a + g.w, 0);
       if (Math.abs(us - it.w) > 5) {
@@ -1094,6 +1165,14 @@ function mergeSinkParts(items, rawItems) {
       a.sideLength = b.w;
       a.src.sideLength = b.src.w === 'read' ? 'read' : 'guess';
       a.src.layout = 'guess';
+      if (b.segments && b.segments.length && !(a.wingSegments || []).length) {
+        let ws = b.segments.slice();
+        let wu = (b.upperSegments || []).slice();
+        // 코너 쪽부터: 꺾인 쪽이 왼쪽이면 b의 왼쪽 끝이 코너라고 보고, 코너가 끝에 있으면 뒤집는다
+        if (ws[ws.length - 1].t === 'corner' && ws[0].t !== 'corner') { ws = ws.reverse(); wu = wu.reverse(); }
+        a.wingSegments = ws;
+        a.wingUpperSegments = wu;
+      }
       if (b.cookPos !== null && a.cookPos === null) a.notes = (a.notes ? a.notes + ' / ' : '') + `꺾인 쪽(${b.name})에 가열대 있음`;
       if (b.sinkPos !== null && a.sinkPos === null) a.notes = (a.notes ? a.notes + ' / ' : '') + `꺾인 쪽(${b.name})에 개수대 있음`;
       b._drop = true;

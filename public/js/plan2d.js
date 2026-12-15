@@ -226,7 +226,7 @@ class KitchenPlan2DEngine {
     let list;
     let custom = false;
     if (segs.length && total && Math.abs(segSum - total) <= total * 0.1) {
-      list = segs.map(g => ({ t: g.t === 'cook' ? 'cook' : (g.t || 'door'), w: Number(g.w) }));
+      list = segs.map(g => ({ t: g.t === 'cook' ? 'cook' : (g.t || 'door'), w: Number(g.w), under: g.under || null }));
       custom = true;
     } else {
       const raw = String(s.bayOrder || '').split(',');
@@ -241,7 +241,7 @@ class KitchenPlan2DEngine {
     let acc = startPx;
     list.forEach((g, i) => {
       const x1 = i === list.length - 1 ? endPx : acc + g.w / sum * span;
-      out.segs.push({ t: g.t, w: g.w, x0: acc, x1 });
+      out.segs.push({ t: g.t, w: g.w, under: g.under || null, x0: acc, x1 });
       if (i < list.length - 1) out.inner.push(x1);
       const key = g.t === 'drawer' ? 'prep' : g.t;
       if (['sink', 'prep', 'cook'].includes(key) && !out[key]) out[key] = [acc, x1];
@@ -250,8 +250,17 @@ class KitchenPlan2DEngine {
     return out;
   }
 
-  render() {
-    const s = this.spec;
+  // 꺾인 쪽 칸 (코너부터 끝까지). 꺾인 길이와 크게 다르면 null
+  wingList(s, key, sideL) {
+    const segs = Array.isArray(s[key]) ? s[key].filter(g => g && Number(g.w) > 0).map(g => ({ t: g.t || 'door', w: Number(g.w), under: g.under || null })) : [];
+    const sum = segs.reduce((a, g) => a + g.w, 0);
+    if (!segs.length || Math.abs(sum - sideL) > sideL * 0.1) return null;
+    return segs;
+  }
+
+  render(opts = {}) {
+    const s = opts.spec || this.spec;
+    const sub = Boolean(opts.sub);
     const tW = Number(s.totalWidth) || 2700;
     const sW = Number(s.sinkBayWidth) || 1000;
     const pW = Number(s.prepBayWidth) || 800;
@@ -274,8 +283,9 @@ class KitchenPlan2DEngine {
 
     // 1mm = 0.22 SVG unit
     const sc = 0.22;
-    const padL = 56;
-    const padR = 176;
+    const wingDimsOut = isL && Array.isArray(s.wingSegments) && s.wingSegments.length && !sub;
+    const padL = 56 + (wingDimsOut && s.layoutType === 'l_left' ? 70 : 0);
+    const padR = 176 + (wingDimsOut && s.layoutType === 'l_right' ? 60 : 0);
     const drawW = tW * sc;
     const svgW = Math.max(820, padL + drawW + padR);
     const ox = padL + Math.max(0, (svgW - padL - padR - drawW) / 2);
@@ -284,8 +294,10 @@ class KitchenPlan2DEngine {
     let elevHeight = 0;
     const wallT = 26;
 
-    const showPlan = this.viewMode === 'both' || this.viewMode === 'plan';
-    const showElev = this.viewMode === 'both' || this.viewMode === 'elev';
+    const showPlan = !sub && (this.viewMode === 'both' || this.viewMode === 'plan');
+    const showElev = sub || this.viewMode === 'both' || this.viewMode === 'elev';
+    const wingSegs = hasSide && !isU ? this.wingList(s, 'wingSegments', sideL) : null;
+    const wingUps = hasSide && !isU ? this.wingList(s, 'wingUpperSegments', sideL) : null;
 
     const planBodyH = Math.max(lD, sideL) * sc + (isL ? 110 : 120);
     if (showPlan) planHeight = 96 + planBodyH + 40;
@@ -382,7 +394,7 @@ class KitchenPlan2DEngine {
       const bayEndPx = pxEnd - (hasTall && !isLeftTall ? tallWpx : 0);
       const bx = this.bayPositions(s, counterStartPx, bayEndPx, sc, { sink: sW, prep: pW, cook: cW });
       const defaultOrder = bx.isDefault;
-      const SEG_LABEL = { corner: '코너', sink: '개수대', cook: '가열대', prep: '조리대', drawer: '서랍', door: '수납', filler: '마감', open: '빈칸', dishwasher: '식기세척기' };
+      const SEG_LABEL = { corner: '코너', sink: '개수대', cook: '가열대', prep: '조리대', drawer: '서랍', door: '수납', filler: '마감', open: '빈칸', dishwasher: '식기세척기', micro: '전자레인지', spice: '양념장' };
       const upperDPx = uD * sc;
 
       // 섹션 타이틀
@@ -498,11 +510,71 @@ class KitchenPlan2DEngine {
         parts.push(`
           <rect x="${blindX}" y="${wy}" width="${wingPx}" height="${depthPx}" fill="url(#p2d-corner-hatch)" fill-opacity="0.35" stroke="#18181B" stroke-width="0.9" stroke-dasharray="3,3"/>
           <rect x="${wingX}" y="${cornerTop}" width="${wingPx}" height="${wingHpx}" fill="#FFFFFF" stroke="#222222" stroke-width="1.8"/>
-          <text x="${wingX + wingPx / 2}" y="${cornerTop + wingHpx / 2 - 4}" text-anchor="middle" font-size="10" font-weight="700" fill="#09090B">코너 보조날개</text>
-          <text x="${wingX + wingPx / 2}" y="${cornerTop + wingHpx / 2 + 10}" text-anchor="middle" font-size="9.5" fill="#626262">${fmt(wingDmm)}×${fmt(wingNet)}</text>
         `);
+        if (wingSegs) {
+          // 꺾인 쪽 칸 (코너부터 끝까지, 뒷벽에서 시작)
+          const wsum = wingSegs.reduce((a, g) => a + g.w, 0) || 1;
+          const k = (sideL * sc) / wsum;
+          const dimX = side === 'l_left' ? (px0 - wallT - 40) : (pxEnd + wallT + 150);
+          let acc = wy;
+          wingSegs.forEach((g, i) => {
+            const y0 = acc;
+            const y1 = i === wingSegs.length - 1 ? wy + sideL * sc : acc + g.w * k;
+            acc = y1;
+            const vy0 = Math.max(y0, cornerTop);
+            if (y1 > cornerTop + 0.5 && i < wingSegs.length - 1) parts.push(`<line x1="${wingX}" y1="${y1}" x2="${wingX + wingPx}" y2="${y1}" stroke="#4F4F4F" stroke-width="1.1"/>`);
+            const cx = wingX + wingPx / 2;
+            const cy = (vy0 + y1) / 2;
+            if (y1 - vy0 > 4 && g.t === 'corner') parts.push(`<rect x="${wingX}" y="${vy0}" width="${wingPx}" height="${y1 - vy0}" fill="url(#p2d-corner-hatch)" fill-opacity="0.3" stroke="none"/>`);
+            if (g.t === 'cook' && y1 - vy0 > 30) {
+              const ckH = Math.min(590, g.w - 40) * sc;
+              const ckW2 = Math.min(510, wingDmm - 60) * sc;
+              const ckColor2 = s.cooktopType === 'gas_3' ? '#E2E8F0' : (s.cooktopType === 'white_ind' ? '#F8FAFC' : '#1E293B');
+              parts.push(`
+                <rect x="${cx - ckW2 / 2}" y="${cy - ckH / 2}" width="${ckW2}" height="${ckH}" rx="3" fill="${ckColor2}" stroke="#334155" stroke-width="1.3"/>
+                <circle cx="${cx}" cy="${cy - ckH * 0.24}" r="11" fill="none" stroke="#334155" stroke-width="1.2"/>
+                <circle cx="${cx - ckW2 * 0.18}" cy="${cy + ckH * 0.22}" r="12" fill="none" stroke="#334155" stroke-width="1.2"/>
+                <circle cx="${cx + ckW2 * 0.2}" cy="${cy + ckH * 0.22}" r="9" fill="none" stroke="#334155" stroke-width="1.2"/>
+                <text x="${cx}" y="${y1 - 4}" text-anchor="middle" font-size="8.5" font-weight="700" fill="#334155">${s.cooktopType === 'gas_3' ? '가스 3구' : '가열대'}</text>`);
+            } else if (g.t === 'sink' && y1 - vy0 > 30) {
+              const skH = Math.min(760, g.w - 140) * sc;
+              const skW = 430 * sc;
+              parts.push(`<rect x="${cx - skW / 2}" y="${cy - skH / 2}" width="${skW}" height="${skH}" rx="5" fill="#F3F5F7" stroke="#334155" stroke-width="1.4"/>
+                <text x="${cx}" y="${y1 - 4}" text-anchor="middle" font-size="8.5" font-weight="700" fill="#475569">개수대</text>`);
+            } else if (y1 - vy0 >= 14) {
+              parts.push(`<text x="${cx}" y="${cy + 3.5}" text-anchor="middle" font-size="9" font-weight="700" fill="#09090B">${SEG_LABEL[g.t] || g.t}${g.under === 'drawer' ? '·서랍' : ''}</text>`);
+            }
+            parts.push(vDimLine(dimX, y0, y1, y1 - y0 >= 40 ? fmt(g.w) : String(g.w), '', '', 0));
+          });
+          parts.push(`<line x1="${side === 'l_left' ? px0 - wallT : pxEnd + wallT}" y1="${wy + sideL * sc}" x2="${dimX}" y2="${wy + sideL * sc}" stroke="#B0B0B0" stroke-width="0.8"/>`);
+          if (wingUps && s.hasUpperCabinets) {
+            // 꺾인 쪽 상부장·후드 투영 (점선)
+            let ua = wy;
+            const uk = (sideL * sc) / (wingUps.reduce((a, g) => a + g.w, 0) || 1);
+            const uDPx = uD * sc;
+            const ux = side === 'l_left' ? px0 : pxEnd - uDPx;
+            wingUps.forEach((g, i) => {
+              const y0 = ua;
+              const y1 = i === wingUps.length - 1 ? wy + sideL * sc : ua + g.w * uk;
+              ua = y1;
+              if (g.t === 'open') return;
+              const isHood = g.t === 'hood';
+              const dpx = isHood ? Math.min(wingDmm, 500) * sc : uDPx;
+              const hx = side === 'l_left' ? px0 : pxEnd - dpx;
+              parts.push(`<rect x="${hx}" y="${y0}" width="${dpx}" height="${y1 - y0}" fill="none" stroke="${isHood ? '#64748B' : '#18181B'}" stroke-width="1.2" stroke-dasharray="${isHood ? '4,2' : '5,3'}"/>`);
+              if (isHood) parts.push(`<text x="${hx + dpx / 2}" y="${y0 + 11}" text-anchor="middle" font-size="8.5" font-weight="700" fill="#475569">후드 ${fmt(g.w)}</text>`);
+            });
+            void ux;
+          }
+        } else {
+          parts.push(`
+            <text x="${wingX + wingPx / 2}" y="${cornerTop + wingHpx / 2 - 4}" text-anchor="middle" font-size="10" font-weight="700" fill="#09090B">코너 보조날개</text>
+            <text x="${wingX + wingPx / 2}" y="${cornerTop + wingHpx / 2 + 10}" text-anchor="middle" font-size="9.5" fill="#626262">${fmt(wingDmm)}×${fmt(wingNet)}</text>
+          `);
+        }
 
         // 날개장 안쪽 문짝 스윙 반경 (90도 호)
+        if (!wingSegs) {
         const swingR = Math.min(48, Math.max(26, wingHpx * 0.45));
         const hingeEdgeX = side === 'l_left' ? (wingX + wingPx) : wingX;
         const swingDir = side === 'l_left' ? 1 : -1;
@@ -510,6 +582,7 @@ class KitchenPlan2DEngine {
           <line x1="${hingeEdgeX}" y1="${cornerTop + 10}" x2="${hingeEdgeX + swingDir * swingR}" y2="${cornerTop + 10}" stroke="#8F8F8F" stroke-width="0.9" stroke-dasharray="3,2"/>
           <path d="M ${hingeEdgeX + swingDir * swingR} ${cornerTop + 10} A ${swingR} ${swingR} 0 0 ${swingDir > 0 ? 1 : 0} ${hingeEdgeX} ${cornerTop + 10 + swingR}" fill="none" stroke="#8F8F8F" stroke-width="0.9" stroke-dasharray="3,2"/>
         `);
+        }
 
         // 드래그 가능한 ㄱ자 세로 길이 핸들 (편집 모드)
         if (!this.isViewerMode) {
@@ -620,7 +693,7 @@ class KitchenPlan2DEngine {
       let ups = null;
 
       parts.push(`
-        <text x="18" y="${elevTopOffset + 22}" font-size="13" font-weight="800" fill="#222222">02. 정면 입면도 (FRONT ELEVATION)</text>
+        <text x="18" y="${elevTopOffset + 22}" font-size="13" font-weight="800" fill="#222222">${opts.title || '02. 정면 입면도 (FRONT ELEVATION)'}</text>
         <text x="${svgW - 18}" y="${elevTopOffset + 22}" text-anchor="end" font-size="11" font-weight="600" fill="#626262">문짝 분할 폭 · 걸레받이 ${plinthH} / 상판 ${topT}mm</text>
       `);
 
@@ -655,7 +728,31 @@ class KitchenPlan2DEngine {
         // 사진에서 읽은 칸 순서대로 문·서랍
         ex.segs.forEach(g => {
           const w = g.x1 - g.x0;
-          if (g.t === 'drawer' || g.t === 'prep') {
+          const drawers = (y0, n) => {
+            const dh = (bodyTopY + bodyPxH - y0) / n;
+            for (let i = 0; i < n; i++) {
+              const dy = y0 + i * dh;
+              parts.push(`
+                <rect x="${g.x0}" y="${dy}" width="${w}" height="${dh}" fill="${doorFill}" stroke="#313131" stroke-width="1.2"/>
+                <line x1="${(g.x0 + g.x1) / 2 - 14}" y1="${dy + 7}" x2="${(g.x0 + g.x1) / 2 + 14}" y2="${dy + 7}" stroke="#626262" stroke-width="1.8" stroke-linecap="round"/>`);
+            }
+          };
+          if (g.t === 'micro') {
+            // 전자레인지 자리 (위 열린 칸) + 밑 서랍/문
+            const nicheH = bodyPxH * 0.45;
+            parts.push(`<rect x="${g.x0}" y="${bodyTopY}" width="${w}" height="${nicheH}" fill="#E5E7EB" stroke="#313131" stroke-width="1.2"/>
+              <text x="${(g.x0 + g.x1) / 2}" y="${bodyTopY + nicheH / 2 + 3.5}" text-anchor="middle" font-size="9" font-weight="700" fill="#334155">전자레인지</text>`);
+            if (g.under === 'drawer') drawers(bodyTopY + nicheH, 2);
+            else parts.push(drawDoorLeaf(g.x0, bodyTopY + nicheH, w, bodyPxH - nicheH, 'left'));
+            segLeaves.push({ x1: g.x0, x2: g.x1, w: g.w });
+          } else if (g.t === 'cook' && g.under === 'drawer') {
+            drawers(bodyTopY, 3);
+            segLeaves.push({ x1: g.x0, x2: g.x1, w: g.w });
+          } else if (g.t === 'spice') {
+            parts.push(drawDoorLeaf(g.x0, bodyTopY, w, bodyPxH, 'left'));
+            if (w >= 22) parts.push(`<text x="${(g.x0 + g.x1) / 2}" y="${bodyTopY + bodyPxH / 2}" text-anchor="middle" font-size="8.5" font-weight="700" fill="#334155">양념</text>`);
+            segLeaves.push({ x1: g.x0, x2: g.x1, w: g.w });
+          } else if (g.t === 'drawer' || g.t === 'prep') {
             const dh = bodyPxH / 3;
             for (let i = 0; i < 3; i++) {
               const dy = bodyTopY + i * dh;
@@ -727,11 +824,14 @@ class KitchenPlan2DEngine {
             if (g.t === 'filler' || w < 40 * sc * 10 / 2.2) {
               parts.push(`<rect x="${g.x0}" y="${uTopY}" width="${w}" height="${uPxH}" fill="${doorFill}" stroke="#313131" stroke-width="1.2"/>`);
             } else if (g.t === 'hood' && s.hoodType === 'chimney') {
+              // 침니 후드: 칸 폭 그대로 후드 박스 + 천장까지 연통
               const cx = (g.x0 + g.x1) / 2;
-              const hw = Math.min(880, g.w - 40) * sc;
+              const boxH = 180 * sc;
+              const chTop = uTopY - moldH * sc;
               parts.push(`
-                <rect x="${cx - hw / 2}" y="${uBotY - 12}" width="${hw}" height="12" fill="#CBD5E1" stroke="#334155" stroke-width="1.3"/>
-                <rect x="${cx - 28 * sc * 10 / 2}" y="${uTopY - 8}" width="${280 * sc}" height="${uPxH - 4}" fill="#E2E8F0" stroke="#334155" stroke-width="1.3"/>`);
+                <rect x="${g.x0}" y="${uBotY - boxH}" width="${w}" height="${boxH}" fill="#CBD5E1" stroke="#334155" stroke-width="1.3"/>
+                <rect x="${cx - 140 * sc}" y="${chTop}" width="${280 * sc}" height="${uBotY - boxH - chTop}" fill="#E2E8F0" stroke="#334155" stroke-width="1.3"/>
+                <text x="${cx}" y="${uBotY - boxH / 2 + 3.5}" text-anchor="middle" font-size="9" font-weight="800" fill="#334155">후드</text>`);
             } else {
               if (g.w > 550) {
                 parts.push(drawDoorLeaf(g.x0, uTopY, w / 2, uPxH, 'left'));
@@ -791,11 +891,25 @@ class KitchenPlan2DEngine {
       // 천장 몰딩 (상부장 위 ~ 천장, 장 전체 폭에 딱 맞춤)
       const moldTopY = uTopY - moldH * sc;
       if (s.hasUpperCabinets && moldH > 0) {
-        parts.push(`
-          <rect x="${px0}" y="${moldTopY}" width="${drawW}" height="${moldH * sc}" fill="${doorFill}" stroke="#313131" stroke-width="1.2"/>
-          <text x="${(px0 + pxEnd) / 2}" y="${moldTopY + moldH * sc / 2 + 3.5}" text-anchor="middle" font-size="9" font-weight="700" fill="#475569">몰딩 ${fmt(drawW / sc)} × ${fmt(moldH)}</text>
-          <line x1="${px0 - 24}" y1="${moldTopY}" x2="${pxEnd + 24}" y2="${moldTopY}" stroke="#222222" stroke-width="2"/>
-        `);
+        // 몰딩은 상부장이 있는 구간에만 (빈칸·침니 후드 위는 제외)
+        const spans = [];
+        if (ups) {
+          ups.forEach(g => {
+            const skip = g.t === 'open' || (g.t === 'hood' && s.hoodType === 'chimney');
+            if (skip) return;
+            const last = spans[spans.length - 1];
+            if (last && Math.abs(last.x1 - g.x0) < 0.5) { last.x1 = g.x1; last.w += g.w; } else spans.push({ x0: g.x0, x1: g.x1, w: g.w });
+          });
+        } else spans.push({ x0: px0, x1: pxEnd, w: drawW / sc });
+        spans.forEach(sp => parts.push(`
+          <rect x="${sp.x0}" y="${moldTopY}" width="${sp.x1 - sp.x0}" height="${moldH * sc}" fill="${doorFill}" stroke="#313131" stroke-width="1.2"/>
+          ${sp.x1 - sp.x0 > 90 ? `<text x="${(sp.x0 + sp.x1) / 2}" y="${moldTopY + moldH * sc / 2 + 3.5}" text-anchor="middle" font-size="9" font-weight="700" fill="#475569">몰딩 ${fmt(sp.w)} × ${fmt(moldH)}</text>` : ''}`));
+        parts.push(`<line x1="${px0 - 24}" y1="${moldTopY}" x2="${pxEnd + 24}" y2="${moldTopY}" stroke="#222222" stroke-width="2"/>`);
+      }
+      // 뒷선반 (사진에 적힌 경우)
+      if (Number(s.backShelf) > 0) {
+        parts.push(`<rect x="${px0}" y="${counterTopY - 30 * sc}" width="${drawW}" height="${30 * sc}" fill="#D6D3D1" stroke="#57534E" stroke-width="0.9"/>
+          <text x="${px0 + 6}" y="${counterTopY - 30 * sc - 3}" font-size="8.5" font-weight="700" fill="#57534E">뒷선반 D${fmt(s.backShelf)}</text>`);
       }
       // 입면도 위 전체 폭 치수
       const topRefY = (s.hasUpperCabinets ? moldTopY : counterTopY);
@@ -838,7 +952,28 @@ class KitchenPlan2DEngine {
       }
     }
 
-    this.stage.innerHTML = `<svg id="plan2d-svg" viewBox="0 0 ${svgW} ${svgH}" width="100%" preserveAspectRatio="xMidYMid meet">${parts.join('')}</svg>`;
+    const svg = `<svg id="${sub ? 'plan2d-svg-wing' : 'plan2d-svg'}" viewBox="0 0 ${svgW} ${svgH}" width="100%" preserveAspectRatio="xMidYMid meet">${parts.join('')}</svg>`;
+    if (sub) return svg;
+    // ㄱ자 꺾인 쪽 입면도 (꺾인 쪽 칸을 읽은 경우): 그 벽을 마주 보고 선 방향으로 그림
+    let wingSvg = '';
+    if (showElev && wingSegs) {
+      const viewOrder = list => (list && s.layoutType === 'l_left' ? list.slice().reverse() : list);
+      const hasWingUpper = Boolean(s.hasUpperCabinets && wingUps && wingUps.some(g => g.t !== 'open'));
+      wingSvg = this.render({
+        sub: true,
+        title: `03. 꺾인 쪽 입면도 (${s.layoutType === 'l_left' ? '왼쪽' : '오른쪽'} 벽 · 코너가 ${s.layoutType === 'l_left' ? '오른쪽' : '왼쪽'})`,
+        spec: {
+          ...s,
+          layoutType: 'straight', tallCabinet: 'none', bayOrder: null,
+          totalWidth: sideL,
+          segments: viewOrder(wingSegs),
+          upperSegments: hasWingUpper ? viewOrder(wingUps) : null,
+          wingSegments: null, wingUpperSegments: null,
+          hasUpperCabinets: hasWingUpper
+        }
+      });
+    }
+    this.stage.innerHTML = svg + wingSvg;
     this.svgEl = this.stage.querySelector('#plan2d-svg');
     this.bindSvgInteractions(ox, sc, tW);
   }
