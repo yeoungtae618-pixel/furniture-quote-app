@@ -903,6 +903,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       this.showLinked(null);
     },
     linkOrder(q, view) {
+      const wasUnlinked = !state.editingQuoteId;
       state.editingQuoteId = q.id;
       state.sketchPlan = q.sketch || null;
       const set = (id, val) => {
@@ -937,7 +938,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         this.refresh();
       }
       if (state.sketchPlan && window.restoreSketch) window.restoreSketch(state.sketchPlan);
-      if (window.formulaDraft) window.formulaDraft.load(q.rough && q.rough.formula, q.id);
+      if (window.formulaDraft) window.formulaDraft.load(q.rough && q.rough.formula, q.id, wasUnlinked);
       this.showLinked(q);
       switchView(view || 'studio');
     },

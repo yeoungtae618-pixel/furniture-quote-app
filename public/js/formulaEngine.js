@@ -1146,8 +1146,17 @@ function scheduleRoughSave() {
 window.formulaDraft = {
   get: () => (formulaReady ? { ...currentFormulaState } : null),
   // 고객을 고르면 그 고객의 산출표로 바꾸기 (없으면 빈 산출표)
-  load(saved, quoteId) {
+  // carryOver: 고객 없이 넣던 값이 있고, 고른 고객에 저장된 산출표가 없으면 그 값을 그 고객에 넘겨 저장
+  load(saved, quoteId, carryOver) {
     initFormulaEngine();
+    const hasSaved = saved && Object.keys(saved).length > 0;
+    if (quoteId && carryOver && !hasSaved && calculateStandardFormula(currentFormulaState).supplyTotal > 0) {
+      roughSavedKey = '';
+      refreshRoughSend();
+      scheduleRoughSave();
+      if (typeof showToast === 'function') showToast('입력하던 산출표를 이 고객에 저장합니다.');
+      return;
+    }
     roughSaveQuiet = true;
     currentFormulaState = { ...currentFormulaState, ...blankJob(), ...jobOnly(saved || {}) };
     renderFormulaInputs(true);
