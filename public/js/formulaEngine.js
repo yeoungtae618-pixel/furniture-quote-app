@@ -746,8 +746,8 @@ function renderNestingCanvas(canvas, sheet, options = {}) {
  *  - 단가(PRICE_KEYS)는 기기에 저장되고, 초기화해도 유지
  *  - 초기화/비우기 후 10초 동안 되돌리기 가능
  */
-const PRICE_KEYS = ['countertopPricePerM', 'doorPricePerPiece', 'closetInstallCostPerJa', 'closetSlidingExtraPerJa'];
-const PRICE_DEFAULTS = { countertopPricePerM: 220000, doorPricePerPiece: 35000, closetInstallCostPerJa: 20000, closetSlidingExtraPerJa: 20000 };
+const PRICE_KEYS = ['countertopPricePerM', 'doorPricePerPiece', 'closetInstallCostPerJa', 'closetSlidingExtraPerJa', 'rawBoardPrice', 'doorPurchasePrice'];
+const PRICE_DEFAULTS = { countertopPricePerM: 220000, doorPricePerPiece: 35000, closetInstallCostPerJa: 20000, closetSlidingExtraPerJa: 20000, rawBoardPrice: 50000, doorPurchasePrice: 20000 };
 const PRICE_STORE = 'woodpecker.formulaPrices';
 const AUTO_KEYS = ['countertopM', 'doorCount'];
 
@@ -1106,9 +1106,121 @@ function updateFormulaSimulation() {
 }
 
 
+
+/**
+ * 7. 원가 화면 (원가·마진 + 원장 재단 배치) - 산출표 입력값 기준
+ */
+let costReady = false;
+
+function initCostView() {
+  initFormulaEngine();
+  const view = document.getElementById('view-cost');
+  if (!view) return;
+  if (!costReady) {
+    costReady = true;
+    view.querySelectorAll('[data-cost-price]').forEach(el => {
+      const key = el.dataset.costPrice;
+      el.addEventListener('focus', () => el.select());
+      el.addEventListener('input', () => {
+        if (el.value.trim() === '') return;
+        currentFormulaState[key] = Math.max(0, parseInt(el.value, 10) || 0);
+        savePrices();
+        updateCostView();
+      });
+      el.addEventListener('blur', () => {
+        if (el.value.trim() === '') {
+          currentFormulaState[key] = PRICE_DEFAULTS[key];
+          savePrices();
+          updateCostView();
+        }
+      });
+    });
+    view.querySelectorAll('[data-goto-view]').forEach(b => b.addEventListener('click', () => window.switchView && window.switchView(b.dataset.gotoView)));
+    const prev = document.getElementById('btn-prev-raw-sheet');
+    const next = document.getElementById('btn-next-raw-sheet');
+    if (prev) prev.addEventListener('click', () => {
+      if (currentNestingResult && currentActiveSheetIndex > 0) { currentActiveSheetIndex--; updateNestingCanvasView(); }
+    });
+    if (next) next.addEventListener('click', () => {
+      if (currentNestingResult && currentActiveSheetIndex < currentNestingResult.sheets.length - 1) { currentActiveSheetIndex++; updateNestingCanvasView(); }
+    });
+    window.addEventListener('resize', () => {
+      if (view.style.display !== 'none') updateNestingCanvasView();
+    });
+  }
+  view.querySelectorAll('[data-cost-price]').forEach(el => {
+    if (document.activeElement !== el) el.value = currentFormulaState[el.dataset.costPrice];
+  });
+  currentActiveSheetIndex = 0;
+  updateCostView();
+}
+
+function updateCostView() {
+  const st = currentFormulaState;
+  const q = calculateStandardFormula(st);
+  const parts = generateFurnitureParts(st);
+  const nest = nestPartsOnRawBoards(parts, RAW_BOARD_WIDTH, RAW_BOARD_HEIGHT, SAW_KERF);
+  currentNestingResult = nest;
+  const c = calculateRawBoardCostComparison(q, nest, st);
+  const hasJob = q.supplyTotal > 0;
+
+  const setText = (id, txt) => { const el = document.getElementById(id); if (el) el.textContent = txt; };
+  const rows = [
+    ['원장 자재', `${c.sheetCount}장 × ${fxMan(c.boardUnitCost)}`, c.totalBoardCost],
+    ['문짝 매입', `${q.doorCount}개 × ${fxMan(c.doorPurchasePrice)}`, c.doorPurchaseCost],
+    ['EP 매입', `${q.epCount + q.tallEpCount}장 × 2.5만`, c.epPurchaseCost],
+    ['몰딩·걸레받이 매입', `${q.moldingCount + q.plinthCount}개 × 1.5만`, c.moldingPurchaseCost],
+    ['재단·가공', `${c.sheetCount}장 × 2만`, c.cutProcessCost],
+    ['엣지', `${c.totalEdgeLenM}m × 800`, c.totalEdgeCost],
+    ['하드웨어·부자재', q.closetIsSliding ? '기본 15만 + 슬라이딩 6만' : '기본 15만', c.hardwareCost],
+    ['시공비', '산출표 시공비와 동일', c.installCost],
+    ['상판 매입', `${fxNum(q.countertopM, 2)}m × 13만`, c.countertopRawCost]
+  ].filter(r => r[2] > 0);
+  const body = document.getElementById('cost-body');
+  if (body) body.innerHTML = rows.map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td><td>${fxWon(r[2])}</td></tr>`).join('');
+
+  const profit = `${c.profitAmount >= 0 ? '+' : ''}${fxWon(c.profitAmount)}`;
+  setText('cost-total', fxWon(c.rawManufactureCost));
+  setText('cost-supply', fxWon(q.supplyTotal));
+  setText('cost-profit', profit);
+  setText('cost-kpi-supply', fxWon(q.supplyTotal));
+  setText('cost-kpi-cost', fxWon(c.rawManufactureCost));
+  setText('cost-kpi-profit', profit);
+  setText('cost-kpi-rate', `${c.profitMarginPercent}%`);
+  setText('cost-kpi-sheets', `${c.sheetCount}장`);
+  setText('nesting-sheet-count', `${nest.sheetCount}장`);
+  setText('nesting-overall-yield', `${nest.overallYield}%`);
+  setText('nesting-scrap-rate', `${nest.overallScrapRate}%`);
+  setText('nesting-parts-count', `${parts.length}개`);
+  const empty = document.getElementById('cost-empty');
+  if (empty) empty.style.display = hasJob ? 'none' : '';
+
+  if (currentActiveSheetIndex >= nest.sheets.length) currentActiveSheetIndex = 0;
+  updateNestingCanvasView();
+}
+
+function updateNestingCanvasView() {
+  const indicator = document.getElementById('raw-sheet-indicator');
+  const canvas = document.getElementById('raw-nesting-canvas');
+  if (!currentNestingResult || !currentNestingResult.sheets || !currentNestingResult.sheets.length) {
+    if (indicator) indicator.textContent = '';
+    if (canvas) canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height);
+    return;
+  }
+  const sheet = currentNestingResult.sheets[currentActiveSheetIndex];
+  if (!canvas || !sheet) return;
+  if (indicator) {
+    indicator.textContent = sheet.placedParts.length
+      ? `${sheet.index} / ${currentNestingResult.sheetCount || currentNestingResult.sheets.length}장 · 수율 ${sheet.yieldRate.toFixed(1)}%`
+      : '';
+  }
+  renderNestingCanvas(canvas, sheet);
+}
+
 // 전역 및 모듈 내보내기
 if (typeof window !== 'undefined') {
   window.initFormulaEngine = initFormulaEngine;
+  window.initCostView = initCostView;
   window.calculateStandardFormula = calculateStandardFormula;
   window.nestPartsOnRawBoards = nestPartsOnRawBoards;
   window.calculateRawBoardCostComparison = calculateRawBoardCostComparison;

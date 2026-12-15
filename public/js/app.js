@@ -756,17 +756,16 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 
   // 4. 네비게이션 뷰 전환 (PC 사이드바 + 모바일 상단/하단 전환)
-  const navViews = ['studio', 'sketch', 'formula', 'field', 'orders', 'schedule', 'company', 'settings', 'doors'];
+  const navViews = ['studio', 'sketch', 'formula', 'cost', 'field', 'orders', 'schedule', 'company', 'settings', 'doors'];
   // 메뉴 5개: 같은 묶음 안의 화면은 상단 작은 탭으로 전환
   const navGroups = {
-    studio: ['studio', 'field'],
+    studio: ['studio', 'field', 'formula', 'cost'],
     sketch: ['sketch'],
-    formula: ['formula'],
     orders: ['orders', 'schedule'],
     company: ['company', 'settings', 'doors']
   };
-  const groupTitles = { studio: '견적', sketch: '사진 도면', formula: '공장 산출', orders: '고객', company: '설정' };
-  const subTabLabels = { orders: '고객 목록', schedule: '시공 일정', studio: '설계', field: '현장 실측', company: '사업자 정보', settings: '자재 단가', doors: '도어' };
+  const groupTitles = { studio: '견적', sketch: '사진 도면', orders: '고객', company: '설정' };
+  const subTabLabels = { orders: '고객 목록', schedule: '시공 일정', studio: '설계', field: '현장 실측', formula: '산출표', cost: '원가', company: '사업자 정보', settings: '자재 단가', doors: '도어' };
   const groupOf = view => Object.keys(navGroups).find(g => navGroups[g].includes(view)) || view;
 
   function renderSubTabs(viewName) {
@@ -797,11 +796,12 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (titleEl) titleEl.innerText = groupTitles[group] || '';
     renderSubTabs(viewName);
     const linkedBar = document.getElementById('linked-order-bar');
-    if (linkedBar) linkedBar.classList.toggle('off-here', !['studio', 'field', 'sketch', 'formula'].includes(viewName));
+    if (linkedBar) linkedBar.classList.toggle('off-here', !['studio', 'field', 'sketch', 'formula', 'cost'].includes(viewName));
     window.scrollTo(0, 0);
 
     if (viewName === 'sketch' && typeof window.initSketchConverter === 'function') window.initSketchConverter();
     if (viewName === 'formula' && typeof initFormulaEngine === 'function') initFormulaEngine();
+    if (viewName === 'cost' && typeof initCostView === 'function') initCostView();
     if (viewName === 'field') syncFieldFormFromState();
     if (viewName === 'orders') loadOrdersTable();
     if (viewName === 'schedule' && window.CustomerHub) window.CustomerHub.renderCalendar();
