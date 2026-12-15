@@ -542,6 +542,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       prepBayWidth: (catMeta.defaultW || 1800) - Math.round((catMeta.defaultW || 1800) * 0.37) - Math.round((catMeta.defaultW || 1800) * 0.33),
       hasUpperCabinets: catMeta.hasUpper !== false,
       segments: null,
+      upperSegments: null,
       bayOrder: null
     };
 

@@ -203,6 +203,21 @@ class KitchenPlan2DEngine {
     inp.select();
   }
 
+  // 상부장 칸 배치 (사진에서 읽은 upperSegments). 없으면 null
+  upperPositions(s, startPx, endPx) {
+    const total = Number(s.totalWidth) || 0;
+    const segs = Array.isArray(s.upperSegments) ? s.upperSegments.filter(g => g && Number(g.w) > 0) : [];
+    const sum = segs.reduce((a, g) => a + Number(g.w), 0);
+    if (!segs.length || !total || Math.abs(sum - total) > total * 0.1) return null;
+    let acc = startPx;
+    return segs.map((g, i) => {
+      const x1 = i === segs.length - 1 ? endPx : acc + Number(g.w) / sum * (endPx - startPx);
+      const out = { t: g.t || 'door', w: Number(g.w), x0: acc, x1 };
+      acc = x1;
+      return out;
+    });
+  }
+
   // 하부장 칸 배치. 사진에서 읽은 칸 목록(segments)이 있으면 그대로, 없으면 개수대·조리대·가열대 3칸
   bayPositions(s, startPx, endPx, sc, widths) {
     const total = Number(s.totalWidth) || 0;
@@ -699,7 +714,34 @@ class KitchenPlan2DEngine {
 
         // 상부장 (히든 vs 침니 후드)
         const uPxH = uH * sc;
-        if (ex.custom) {
+        const ups = this.upperPositions(s, px0, pxEnd);
+        if (ups) {
+          ups.forEach(g => {
+            const w = g.x1 - g.x0;
+            if (g.t === 'open') return;
+            if (g.t === 'filler' || g.t === 'corner' || w < 40 * sc * 10 / 2.2) {
+              parts.push(`<rect x="${g.x0}" y="${uTopY}" width="${w}" height="${uPxH}" fill="${doorFill}" stroke="#313131" stroke-width="1.2"${g.t === 'corner' ? ' stroke-dasharray="4,3"' : ''}/>`);
+            } else if (g.t === 'hood' && s.hoodType === 'chimney') {
+              const cx = (g.x0 + g.x1) / 2;
+              const hw = Math.min(880, g.w - 40) * sc;
+              parts.push(`
+                <rect x="${cx - hw / 2}" y="${uBotY - 12}" width="${hw}" height="12" fill="#CBD5E1" stroke="#334155" stroke-width="1.3"/>
+                <rect x="${cx - 28 * sc * 10 / 2}" y="${uTopY - 8}" width="${280 * sc}" height="${uPxH - 4}" fill="#E2E8F0" stroke="#334155" stroke-width="1.3"/>`);
+            } else {
+              if (g.w > 550) {
+                parts.push(drawDoorLeaf(g.x0, uTopY, w / 2, uPxH, 'left'));
+                parts.push(drawDoorLeaf(g.x0 + w / 2, uTopY, w / 2, uPxH, 'right'));
+              } else parts.push(drawDoorLeaf(g.x0, uTopY, w, uPxH, 'left'));
+              if (g.t === 'hood') {
+                parts.push(`<rect x="${g.x0 + 4}" y="${uBotY - 6}" width="${w - 8}" height="6" fill="#94A3B8"/>
+                  <text x="${(g.x0 + g.x1) / 2}" y="${uTopY + uPxH / 2 + 4}" text-anchor="middle" font-size="10" font-weight="800" fill="#334155">후드</text>`);
+              }
+            }
+          });
+          // 상부장 칸 치수
+          const udY = uTopY - 14;
+          ups.forEach(g => parts.push(hDimLine(g.x0, g.x1, udY, g.x1 - g.x0 >= 40 ? fmt(g.w) : String(g.w), '', '', 0)));
+        } else if (ex.custom) {
           ex.segs.forEach(g => {
             const w = g.x1 - g.x0;
             if (g.t === 'filler' || g.t === 'corner' || w < 40 * sc * 10 / 2.2) {
