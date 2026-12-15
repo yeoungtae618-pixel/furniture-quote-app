@@ -150,9 +150,46 @@
     };
   }
 
+  // W·F 업체 로그인 비밀번호 (대표만)
+  async function loadRoles() {
+    if (window.WP_ROLE && window.WP_ROLE !== 'admin') return;
+    try {
+      const r = await api('/api/roles');
+      ['w', 'f'].forEach(k => {
+        const el = document.getElementById(`role-${k}-state`);
+        if (el) el.textContent = r[k] ? '설정됨' : '미설정';
+      });
+    } catch (err) { console.error(err); }
+  }
+
+  function bindRoles() {
+    document.querySelectorAll('[data-role-save]').forEach(b => b.addEventListener('click', async () => {
+      const k = b.dataset.roleSave;
+      const input = document.getElementById(`role-${k}-pass`);
+      if (!input.value) return toast('비밀번호를 넣어주세요.');
+      try {
+        await api('/api/roles', 'POST', { role: k, password: input.value });
+        input.value = '';
+        await loadRoles();
+        toast(`${k.toUpperCase()} 업체 비밀번호를 저장했습니다.`);
+      } catch (err) { alert(err.message); }
+    }));
+    document.querySelectorAll('[data-role-clear]').forEach(b => b.addEventListener('click', async () => {
+      const k = b.dataset.roleClear;
+      if (!confirm(`${k.toUpperCase()} 업체 로그인을 끌까요? (그 비밀번호로는 못 들어옵니다)`)) return;
+      try {
+        await api('/api/roles', 'POST', { role: k, password: '' });
+        await loadRoles();
+        toast('껐습니다.');
+      } catch (err) { alert(err.message); }
+    }));
+  }
+
   document.addEventListener('DOMContentLoaded', () => {
     bindSms();
-    document.querySelectorAll('[data-nav="company"]').forEach(b => b.addEventListener('click', loadSmsConfig));
+    bindRoles();
+    document.addEventListener('click', e => { if (e.target.closest && e.target.closest('[data-nav="company"]')) loadRoles(); });
+    document.addEventListener('click', e => { if (e.target.closest && e.target.closest('[data-nav="company"]')) loadSmsConfig(); });
   });
 
   // ---------------------------------------------------------------
@@ -170,7 +207,7 @@
       const el = document.getElementById(id);
       if (el) fields[id] = el.value;
     });
-    const nav = document.querySelector('[data-nav].active');
+    const curView = window.getCurrentView ? window.getCurrentView() : 'orders';
     return {
       items: st.items,
       activeItemIndex: st.activeItemIndex,
@@ -179,7 +216,7 @@
       formula: window.formulaDraft.get(),
       sketch: window.sketchDraft.get(),
       fields,
-      view: nav ? nav.dataset.nav : 'studio'
+      view: curView
     };
   }
 

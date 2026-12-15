@@ -78,9 +78,26 @@ document.addEventListener('DOMContentLoaded', async () => {
     };
   }
 
+  // 발주서(산출표) 치수로 만든 계약: 모양·가로·날개로 도면을 그림
+  function specFromFormula(f) {
+    if (!f || !f.sinkMainW) return null;
+    const wing = f.sinkShape === 'U' ? Math.max(f.sinkSubW || 0, f.sinkSub2W || 0) : (f.sinkSubW || 0);
+    return {
+      category: 'sink',
+      layoutType: f.sinkShape === 'U' ? 'u_shape' : (f.sinkShape === 'L' ? 'l_left' : 'straight'),
+      totalWidth: Number(f.sinkMainW),
+      sideLength: wing ? Math.max(1000, Number(wing)) : 1800,
+      hasUpperCabinets: f.hasUpper !== false,
+      hoodType: f.hiddenHood ? 'hidden' : 'chimney',
+      doorColor: f.doorColor || undefined,
+      doorStyle: f.doorStyle === 'shaker' ? 'shaker' : 'flat'
+    };
+  }
+  const hasSpec = quoteData.spec && Object.keys(quoteData.spec).length > 0;
+  const poSpec = !hasSpec && specFromFormula((quoteData.rough && quoteData.rough.formula) || (quoteData.po && quoteData.po.formula));
   const itemsList = (Array.isArray(quoteData.items) && quoteData.items.length > 0)
     ? quoteData.items
-    : [{ name: '주방 씽크대', category: quoteData.spec?.category || 'sink', spec: quoteData.spec, pricing: quoteData.pricing }];
+    : [{ name: '주방 씽크대', category: (poSpec || quoteData.spec || {}).category || 'sink', spec: poSpec || quoteData.spec, pricing: quoteData.pricing }];
 
   let currentActiveItemIdx = 0;
   let normalizedSpec = normalizeItemSpec(itemsList[0].spec);
@@ -499,6 +516,18 @@ document.addEventListener('DOMContentLoaded', async () => {
       });
     }
 
+    // F 업체 발주 확정서로 만든 계약: 확정된 견적 내역으로 명세표를 채움
+    const confirmRows = q.poConfirm && ((q.poConfirm.rows && q.poConfirm.rows.length) ? q.poConfirm.rows : (q.rough && q.rough.sheet && q.rough.sheet.rows));
+    if (q.poConfirm) {
+      const wonTxt = n => `${Math.round(Number(n) || 0).toLocaleString()}원`;
+      // 품목은 실측 전 가견적 내역 기준 (개별 금액 대신 '포함'), 금액은 아래 확정 금액
+      rows = (confirmRows || []).map(r => ({ item: r[0], detail: r[1], basis: '포함' }));
+      rows.push({ item: '실측 후 확정 금액', detail: `공급가액 ${wonTxt(q.poConfirm.supply)} + 부가세 ${wonTxt(q.poConfirm.vat)}`, basis: wonTxt(q.poConfirm.grand) });
+      if (q.poConfirm.installDate) rows.push({ item: '시공 예정일', detail: q.poConfirm.installDate, basis: '협의 확정' });
+      const th = document.querySelector('#view-total-price') && document.querySelector('#view-total-price').previousElementSibling;
+      if (th) th.textContent = '총 계약금액 (VAT 포함 · 제작 · 시공 일체)';
+    }
+
     const tbody = document.getElementById('doc-items-tbody');
     if (tbody) {
       tbody.innerHTML = rows.map(r => `
@@ -515,7 +544,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     const depositPrice = Number(q.orderGrandDeposit || q.pricing?.depositPrice || 0);
     const balancePrice = Math.max(0, totalPrice - depositPrice);
 
-    setText('doc-deposit-pct', settings.depositPercent || 10);
+    setText('doc-deposit-pct', q.depositPercent || settings.depositPercent || 50);
     setText('view-total-price', `${totalPrice.toLocaleString()}원`);
     setText('view-deposit-price', `${depositPrice.toLocaleString()}원`);
     setText('view-balance-price', `${balancePrice.toLocaleString()}원`);

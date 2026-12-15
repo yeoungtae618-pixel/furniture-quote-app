@@ -215,9 +215,17 @@ function calculateStandardFormula(state) {
   const doorPricePerPiece = state.doorPricePerPiece || 35000;
   const doorCost = Math.round(doorCount * doorPricePerPiece);
 
+  // 히든 후드 (씽크대가 있을 때만), 철거·폐기 (가구가 하나라도 있으면 기본 포함)
+  const hoodPrice = state.hoodPrice !== undefined ? state.hoodPrice : 150000;
+  const hoodCost = (state.hiddenHood && lowerM > 0) ? hoodPrice : 0;
+  const hasFurniture = lowerM > 0 || tallM > 0 || closetJa > 0 || shoeJa > 0;
+  const demolitionPrice = state.demolitionPrice !== undefined ? state.demolitionPrice : 200000;
+  const demolitionCost = (state.demolition && hasFurniture) ? demolitionPrice : 0;
+
   // 품목별 합산 (공급가액, VAT 별도)
   const supplyTotal = closetCost + shoeCost + sinkBaseCost + epCost + moldingCost + plinthCost + tallCost + 
-                      generalInstallCost + closetInstallCost + closetSlidingCost + countertopCost + doorCost;
+                      generalInstallCost + closetInstallCost + closetSlidingCost + countertopCost + doorCost +
+                      hoodCost + demolitionCost;
   const vat = Math.round(supplyTotal * 0.1);
   const grandTotal = supplyTotal + vat;
 
@@ -265,6 +273,8 @@ function calculateStandardFormula(state) {
     doorCount,
     doorPricePerPiece,
     doorCost,
+    hoodCost,
+    demolitionCost,
     supplyTotal,
     vat,
     grandTotal
@@ -752,7 +762,7 @@ const PRICE_STORE = 'woodpecker.formulaPrices';
 const AUTO_KEYS = ['countertopM', 'doorCount'];
 
 const BLANK_GROUPS = {
-  sink: { sinkShape: 'I', sinkMainW: 0, sinkSubW: 0, sinkSub2W: 0, hasUpper: true, sinkEpCount: 0, moldingCount: 0, plinthCount: 0 },
+  sink: { sinkShape: 'I', sinkMainW: 0, sinkSubW: 0, sinkSub2W: 0, hasUpper: true, sinkEpCount: 0, moldingCount: 0, plinthCount: 0, demolition: true, hiddenHood: false, doorId: '', doorName: '', doorColor: '', doorStyle: '' },
   tall: { tallW: 0, tallEpCount: 0 },
   closet: { closetW: 0, shoeW: 0, closetIsSliding: false },
   finish: { hasCountertop: true, countertopM: null, doorCount: null }
@@ -784,6 +794,44 @@ function jobOnly(obj) {
 }
 
 const fxView = () => document.getElementById('view-formula');
+
+/* 모양별 마감재 수량: 보이는 면당 하나 (ㄷ자 3개씩, ㄱ자 2개씩, 일자는 아직 기준 없음) */
+const FINISH_BY_SHAPE = { U: 3, L: 2 };
+function applyShapeFinish(shape) {
+  const n = FINISH_BY_SHAPE[shape];
+  if (n === undefined) return;
+  currentFormulaState.sinkEpCount = n;
+  currentFormulaState.moldingCount = n;
+  currentFormulaState.plinthCount = n;
+}
+
+/* 설정 화면의 히든 후드·철거 단가를 산출표에 반영 */
+function applySettingPrices() {
+  const app = window.woodpeckerApp;
+  const st = (app && app.getSettings && app.getSettings()) || {};
+  const hood = (st.fixedItems || []).find(fi => fi.id === 'item-hood');
+  currentFormulaState.hoodPrice = hood ? (parseInt(hood.price, 10) || 0) : 150000;
+  const demo = Number(st.demolitionPrice);
+  currentFormulaState.demolitionPrice = (st.demolitionPrice !== undefined && st.demolitionPrice !== '' && demo >= 0) ? demo : 200000;
+}
+
+/* 도어 고르기 (도어 목록에서) */
+let fxDoors = [];
+async function loadFormulaDoors() {
+  try {
+    const res = await fetch('/api/doors');
+    const json = await res.json();
+    fxDoors = (json && json.doors) || [];
+  } catch (e) { fxDoors = []; }
+  renderDoorSelect();
+}
+function renderDoorSelect() {
+  const sel = document.getElementById('fx-door');
+  if (!sel) return;
+  const esc = v => String(v || '').replace(/[&<>"']/g, ch => '&#' + ch.charCodeAt(0) + ';');
+  sel.innerHTML = '<option value="">도어 고르기 (나중에 정해도 됨)</option>' + fxDoors.map(d => `<option value="${esc(d.id)}">${esc(d.name)}</option>`).join('');
+  sel.value = currentFormulaState.doorId || '';
+}
 const fxMan = (n) => (n % 10000 === 0 ? `${n / 10000}만` : n.toLocaleString());
 const fxWon = (n) => `${Math.round(n).toLocaleString()}원`;
 const fxNum = (n, d) => Number(n.toFixed(d)).toString();
@@ -875,6 +923,20 @@ function renderFormulaInputs(force) {
 
   const ct = view.querySelector('[data-fx="countertopM"]');
   if (ct) ct.disabled = !st.hasCountertop;
+
+  const doorSel = document.getElementById('fx-door');
+  if (doorSel && document.activeElement !== doorSel) doorSel.value = st.doorId || '';
+  const note = document.getElementById('fx-finish-note');
+  if (note) {
+    note.textContent = st.sinkShape === 'I'
+      ? '일자는 EP·몰딩·걸레받이 수량 기준이 아직 없어요. 현장에 맞게 직접 넣어주세요.'
+      : `${st.sinkShape === 'U' ? 'ㄷ자' : 'ㄱ자'}: 보이는 면마다 1개씩, EP·몰딩·걸레받이 각 ${FINISH_BY_SHAPE[st.sinkShape]}개로 넣었어요. 필요하면 바꾸세요.`;
+  }
+  const won = n => `+${Math.round(n || 0).toLocaleString()}원`;
+  const hp = document.getElementById('fx-hood-price');
+  if (hp) hp.textContent = won(st.hoodPrice);
+  const dp = document.getElementById('fx-demo-price');
+  if (dp) dp.textContent = `${won(st.demolitionPrice)} · 기본 포함`;
 }
 
 /* 산출표 */
@@ -892,7 +954,9 @@ function formulaSheetRows(q) {
     ['슬라이딩 도어 추가', `${fxNum(q.closetJa, 1)}자 × ${fxMan(q.closetSlidingExtraPerJa)}`, q.closetSlidingCost],
     ['신발장', `${fxNum(q.shoeJa, 1)}자 × 12만`, q.shoeCost],
     ['상판', `${fxNum(q.countertopM, 2)}m × ${fxMan(q.countertopPricePerM)}`, q.countertopCost],
-    ['문짝', `${q.doorCount}개 × ${fxMan(q.doorPricePerPiece)}`, q.doorCost],
+    [st.doorName ? `문짝 (${st.doorName})` : '문짝', `${q.doorCount}개 × ${fxMan(q.doorPricePerPiece)}`, q.doorCost],
+    ['히든 후드', '1개', q.hoodCost],
+    ['기존 가구 철거·폐기', '1식', q.demolitionCost],
     ['시공비 (일반 가구)', `${fxNum(q.generalFurnitureM, 2)}m × ${fxMan(st.installCostPerM || 50000)}`, q.generalInstallCost],
     ['시공비 (붙박이장)', `${fxNum(q.closetJa, 1)}자 × ${fxMan(q.closetInstallCostPerJa)}`, q.closetInstallCost]
   ].filter(r => r[2] > 0);
@@ -996,7 +1060,8 @@ function initFormulaEngine() {
   view.querySelectorAll('#fx-sink-shape [data-shape]').forEach(btn => {
     btn.addEventListener('click', () => {
       currentFormulaState.sinkShape = btn.dataset.shape;
-      renderFormulaInputs(false);
+      applyShapeFinish(btn.dataset.shape);
+      renderFormulaInputs(true);
       updateFormulaSimulation();
     });
   });
@@ -1048,10 +1113,48 @@ function initFormulaEngine() {
     mobileTotal.addEventListener('click', () => document.getElementById('fx-sheet')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
   }
 
+  const doorSel = document.getElementById('fx-door');
+  if (doorSel) {
+    doorSel.addEventListener('change', () => {
+      const d = fxDoors.find(x => x.id === doorSel.value);
+      currentFormulaState.doorId = d ? d.id : '';
+      currentFormulaState.doorName = d ? d.name : '';
+      currentFormulaState.doorColor = d ? d.colorHex : '';
+      currentFormulaState.doorStyle = d ? d.style : '';
+      updateFormulaSimulation();
+    });
+  }
+  loadFormulaDoors();
+
+  const drawBtn = document.getElementById('fx-draw');
+  if (drawBtn) drawBtn.addEventListener('click', drawFromFormula);
+  const poBtn = document.getElementById('fx-po-send');
+  if (poBtn) poBtn.addEventListener('click', () => window.WFlow && window.WFlow.sendPo());
+
   bindRoughSend();
   renderFormulaInputs(true);
   updateFormulaSimulation();
 }
+
+/* 산출표 치수(모양·가로·날개) → 2D·3D 도면 자동 생성 */
+function drawFromFormula() {
+  const st = currentFormulaState;
+  if (!st.sinkMainW) {
+    if (typeof showToast === 'function') showToast('씽크대 가로를 먼저 넣어주세요.');
+    return;
+  }
+  const door = fxDoors.find(d => d.id === st.doorId);
+  window.woodpeckerApp.drawFromDims({
+    shape: st.sinkShape,
+    width: st.sinkMainW,
+    wing: st.sinkShape === 'I' ? 0 : (st.sinkShape === 'U' ? Math.max(st.sinkSubW || 0, st.sinkSub2W || 0) : (st.sinkSubW || 0)),
+    hasUpper: !!st.hasUpper,
+    hiddenHood: !!st.hiddenHood,
+    demolition: !!st.demolition,
+    door
+  });
+}
+window.drawFromFormula = drawFromFormula;
 
 /* 가견적 보내기: 링크(문자/복사) · PDF · PNG */
 function roughLink() {
@@ -1206,7 +1309,9 @@ window.formulaDraft = {
       }
       return;
     }
-    currentFormulaState = { ...currentFormulaState, ...blankJob(), ...jobOnly(saved || {}) };
+    const legacy = hasSaved && saved.demolition === undefined ? { demolition: false } : {};
+    currentFormulaState = { ...currentFormulaState, ...blankJob(), ...legacy, ...jobOnly(saved || {}) };
+    applySettingPrices();
     renderFormulaInputs(true);
     roughSavedKey = quoteId ? roughKey() : '';
     updateFormulaSimulation();
@@ -1281,6 +1386,7 @@ function syncFormulaFromCurrentStudio() {
  * 실시간 계산 → 산출표 갱신
  */
 function updateFormulaSimulation() {
+  applySettingPrices();
   const stdQuote = calculateStandardFormula(currentFormulaState);
   renderFormulaSheet(stdQuote);
   refreshSaveState();
