@@ -1304,13 +1304,15 @@ app.post('/api/sketch/analyze', async (req, res) => {
 
       let lastErr = null;
       const deadline = Date.now() + 150000; // 칸이 많은 ㄱ자 도면은 답이 길어 1분 넘게 걸림
-      for (const modelName of models) {
+      for (const [mi, modelName] of models.entries()) {
         if (Date.now() > deadline) break;
+        // 첫 모델이 붐비거나 오래 걸리면 50초에서 끊고 다음 모델로 (Gemini 3.8 혼잡 시 2분 넘게 묶이던 문제)
+        const perModel = mi === 0 ? 50000 : 100000;
         try {
           const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${encodeURIComponent(cfg.apiKey)}`;
           const gemRes = await fetch(url, {
             method: 'POST',
-            signal: AbortSignal.timeout(Math.max(20000, Math.min(120000, deadline - Date.now()))),
+            signal: AbortSignal.timeout(Math.max(20000, Math.min(perModel, deadline - Date.now()))),
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               contents: [{
