@@ -973,7 +973,7 @@ class KitchenPlan2DEngine {
         }
       });
     }
-    this.stage.innerHTML = svg + wingSvg;
+    this.stage.innerHTML = wingSvg ? `<div style="display:flex;flex-direction:column;gap:14px;width:100%">${svg}${wingSvg}</div>` : svg;
     this.svgEl = this.stage.querySelector('#plan2d-svg');
     this.bindSvgInteractions(ox, sc, tW);
   }
@@ -1236,33 +1236,33 @@ class KitchenPlan2DEngine {
 
   downloadPNG() {
     if (!this.svgEl) return;
-    const vb = this.svgEl.viewBox.baseVal;
-    const clone = this.svgEl.cloneNode(true);
-    clone.setAttribute('width', vb.width * 2);
-    clone.setAttribute('height', vb.height * 2);
-
-    const xml = new XMLSerializer().serializeToString(clone);
-    const svgBlob = new Blob([xml], { type: 'image/svg+xml;charset=utf-8' });
-    const url = URL.createObjectURL(svgBlob);
-
-    const img = new Image();
-    img.onload = () => {
+    // 정면 도면 + (있으면) 꺾인 쪽 입면도를 한 장으로
+    const svgs = [this.svgEl, this.stage.querySelector('#plan2d-svg-wing')].filter(Boolean);
+    const load = el => new Promise(resolve => {
+      const vb = el.viewBox.baseVal;
+      const clone = el.cloneNode(true);
+      clone.setAttribute('width', vb.width * 2);
+      clone.setAttribute('height', vb.height * 2);
+      const xml = new XMLSerializer().serializeToString(clone);
+      const url = URL.createObjectURL(new Blob([xml], { type: 'image/svg+xml;charset=utf-8' }));
+      const img = new Image();
+      img.onload = () => { URL.revokeObjectURL(url); resolve({ img, w: vb.width * 2, h: vb.height * 2 }); };
+      img.src = url;
+    });
+    Promise.all(svgs.map(load)).then(list => {
       const canvas = document.createElement('canvas');
-      canvas.width = vb.width * 2;
-      canvas.height = vb.height * 2;
+      canvas.width = Math.max(...list.map(x => x.w));
+      canvas.height = list.reduce((a, x) => a + x.h, 0);
       const ctx = canvas.getContext('2d');
       ctx.fillStyle = '#FAFAFA';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
-      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-      URL.revokeObjectURL(url);
-
-      const pngUrl = canvas.toDataURL('image/png');
+      let y = 0;
+      list.forEach(x => { ctx.drawImage(x.img, 0, y, x.w, x.h); y += x.h; });
       const a = document.createElement('a');
-      a.href = pngUrl;
+      a.href = canvas.toDataURL('image/png');
       a.download = `싱크대-평면입면도-${this.spec.totalWidth}mm-${Date.now()}.png`;
       a.click();
-    };
-    img.src = url;
+    });
   }
 }
 
