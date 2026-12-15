@@ -277,7 +277,10 @@ class KitchenPlan2DEngine {
     const hasSide = isL || isU;
     const sideL = hasSide ? Math.max(lD + 400, Number(s.sideLength) || 1800) : lD;
     const wingNet = hasSide ? Math.max(0, sideL - lD) : 0;
-    const wingDmm = Number(s.wingDepth) > 200 && Number(s.wingDepth) < 1500 ? Number(s.wingDepth) : lD;
+    // 꺾인 쪽 장 깊이 = 본체 깊이 (코너 칸 폭과 따로)
+    const wingDmm = lD;
+    const cornerRaw = Number(s.cornerWidth) || Number(s.wingDepth) || 0;
+    const cornerDmm = cornerRaw > 200 && cornerRaw < 1800 ? Math.max(cornerRaw, lD) : lD;
     const ceilMm = Number(s.ceilingHeight) || 0;
     // 몰딩 높이: 직접 넣은 값이 있으면 그대로, 없으면 천장 - (하부+벽면+상부)
     const moldH = !s.hasUpperCabinets ? 0 : (Number(s.moldHeight) > 0 ? Number(s.moldHeight) : (ceilMm > lH + mH + uH ? ceilMm - (lH + mH + uH) : 0));
@@ -507,9 +510,10 @@ class KitchenPlan2DEngine {
         const wingHpx = wingNet * sc;
 
         // 코너 데드스페이스 표시
-        const blindX = side === 'l_left' ? px0 : (pxEnd - wingPx);
+        const cornerPx = cornerDmm * sc; // 정면 쪽 코너 칸 폭 (깊이보다 크면 막힌 코너)
+        const blindX = side === 'l_left' ? px0 : (pxEnd - cornerPx);
         parts.push(`
-          <rect x="${blindX}" y="${wy}" width="${wingPx}" height="${depthPx}" fill="url(#p2d-corner-hatch)" fill-opacity="0.35" stroke="#18181B" stroke-width="0.9" stroke-dasharray="3,3"/>
+          <rect x="${blindX}" y="${wy}" width="${cornerPx}" height="${depthPx}" fill="url(#p2d-corner-hatch)" fill-opacity="0.35" stroke="#18181B" stroke-width="0.9" stroke-dasharray="3,3"/>
           <rect x="${wingX}" y="${cornerTop}" width="${wingPx}" height="${wingHpx}" fill="#FFFFFF" stroke="#222222" stroke-width="1.8"/>
         `);
         if (wingSegs) {
