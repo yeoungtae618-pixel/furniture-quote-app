@@ -273,9 +273,14 @@
     const roomD = document.getElementById('sketch-room-d');
     const roomH = document.getElementById('sketch-room-h');
 
-    if (roomW) roomW.onchange = (e) => { currentSketch.room.width = parseInt(e.target.value) || 4000; drawPlans(); };
-    if (roomD) roomD.onchange = (e) => { currentSketch.room.depth = parseInt(e.target.value) || 3000; drawPlans(); };
-    if (roomH) roomH.onchange = (e) => { currentSketch.room.ceilingHeight = parseInt(e.target.value) || 2400; drawPlans(); };
+    const roomEdited = key => {
+      if (currentSketch.room.src && currentSketch.room.src[key]) currentSketch.room.src[key] = 'user';
+      renderSourceSummary();
+      drawPlans();
+    };
+    if (roomW) roomW.onchange = (e) => { currentSketch.room.width = parseInt(e.target.value) || 4000; roomEdited('width'); };
+    if (roomD) roomD.onchange = (e) => { currentSketch.room.depth = parseInt(e.target.value) || 3000; roomEdited('depth'); };
+    if (roomH) roomH.onchange = (e) => { currentSketch.room.ceilingHeight = parseInt(e.target.value) || 2400; roomEdited('ceilingHeight'); };
 
     // 7. 가구 추가 버튼
     const btnAddItem = document.getElementById('btn-sketch-add-item');
@@ -854,16 +859,74 @@
     return String(v === undefined || v === null ? '' : v).replace(/[&<>"']/g, ch => '&#' + ch.charCodeAt(0) + ';');
   }
 
+  // 값 출처 표시: 사진에서 읽음 / AI가 짐작 / 사진에 없어 기본값 / 직접 입력
+  const SRC_LABELS = { read: '사진', guess: 'AI 짐작', none: '기본값', user: '직접 입력' };
+  const FIELD_LABELS = {
+    w: '가로', d: '깊이', h: '높이', x: '방 안 위치(왼쪽에서)', y: '방 안 위치(위에서)', rot: '등 대는 벽',
+    sideLength: '꺾인 길이', hasUpper: '상부장 유무', upperH: '상부장 높이', upperD: '상부장 깊이', midH: '상판~상부장 벽 높이',
+    sinkPos: '개수대 위치', sinkW: '개수대 폭', cookPos: '가열대 위치', cookW: '가열대 폭', cooktopType: '가스/인덕션 종류',
+    width: '방 가로', depth: '방 세로', ceilingHeight: '천장 높이'
+  };
+
+  // 도면 만들 때 프로그램이 대신 정하는 것 (사진 값이 없을 때)
+  function programAssumptions(item) {
+    if (item.category !== 'sink') return [];
+    const out = [];
+    const missing = v => v === null || v === undefined || v === '';
+    if (missing(item.sinkW) || missing(item.cookW)) out.push('칸 폭을 가로의 개수대 37% · 가열대 33% · 나머지 조리대로 자동 분할');
+    if (missing(item.cookPos)) out.push('가열대를 오른쪽 끝에 배치');
+    else if (!missing(item.sinkPos) && Number(item.cookPos) < Number(item.sinkPos)) out.push('사진은 가열대가 개수대보다 왼쪽이지만, 도면은 아직 개수대(왼쪽)→가열대(오른쪽) 순서로만 그림');
+    else if (Number(item.cookPos) < (Number(item.w) || 0) * 0.6) out.push('사진의 가열대 위치(' + item.cookPos + 'mm)와 달리 도면은 오른쪽 끝 칸에 그림');
+    if (!item.cooktopType) out.push('가열대 종류를 모르면 "3구 인덕션"으로 표시');
+    return out;
+  }
+
+  function renderSourceSummary() {
+    const box = document.getElementById('sketch-source-summary');
+    if (!box) return;
+    const roomSrc = currentSketch.room.src || {};
+    const groups = { none: [], guess: [] };
+    Object.keys(roomSrc).forEach(k => { if (groups[roomSrc[k]]) groups[roomSrc[k]].push(FIELD_LABELS[k]); });
+    const assumed = [];
+    currentSketch.items.forEach((it, i) => {
+      const label = `${i + 1}. ${it.name}`;
+      const src = it.src || {};
+      const by = { none: [], guess: [] };
+      Object.keys(src).forEach(k => { if (by[src[k]]) by[src[k]].push(FIELD_LABELS[k] || k); });
+      if (by.none.length) groups.none.push(`${label} · ${by.none.join(', ')}`);
+      if (by.guess.length) groups.guess.push(`${label} · ${by.guess.join(', ')}`);
+      programAssumptions(it).forEach(a => assumed.push(`${label} · ${a}`));
+    });
+    const hasSrc = Object.keys(roomSrc).length || currentSketch.items.some(it => it.src);
+    if (!hasSrc && !assumed.length) {
+      box.style.display = 'none';
+      return;
+    }
+    const list = arr => arr.length ? `<ul>${arr.map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : '<div class="src-ok">없음</div>';
+    box.style.display = 'block';
+    box.innerHTML = `
+      <div class="src-sum-title">판독 결과 점검 <span>사진에 더 적어야 할 것 확인용</span></div>
+      <div class="src-legend"><span class="src-tag src-read">사진</span> 사진에 적힌 걸 읽음 <span class="src-tag src-guess">AI 짐작</span> 사진에 없어 AI가 표준·그림으로 채움 <span class="src-tag src-none">기본값</span> AI도 못 채워 프로그램 기본값 <span class="src-tag src-user">직접 입력</span></div>
+      <div class="src-sec src-sec-none"><b>사진에 없어 기본값으로 채운 값</b> (스케치에 적어 주세요)${list(groups.none)}</div>
+      <div class="src-sec src-sec-guess"><b>AI가 짐작한 값</b> (맞는지 확인, 정확히 하려면 숫자로 적기)${list(groups.guess)}</div>
+      <div class="src-sec src-sec-prog"><b>도면 만들 때 프로그램이 임의로 정하는 것</b>${list(assumed)}</div>`;
+  }
+
   function renderItemsTable() {
     const box = document.getElementById('sketch-items-list');
     if (!box) return;
+    renderSourceSummary();
     box.innerHTML = '';
     if (currentSketch.items.length === 0) {
       box.innerHTML = '<div class="sketch-empty">품목 없음</div>';
       return;
     }
     const options = (map, cur) => Object.keys(map).map(k => `<option value="${k}" ${String(cur) === k ? 'selected' : ''}>${map[k]}</option>`).join('');
-    const num = (label, key, val) => `<label>${label}<input type="number" data-k="${key}" class="form-control" value="${esc(val)}" step="10"></label>`;
+    const tag = (item, key) => {
+      const k = (item.src || {})[key];
+      return k ? `<span class="src-tag src-${k}">${SRC_LABELS[k]}</span>` : '';
+    };
+    const num = (label, key, val, item) => `<label class="src-field${item && item.src && item.src[key] ? ' src-' + item.src[key] : ''}">${label}${item ? tag(item, key) : ''}<input type="number" data-k="${key}" class="form-control" value="${esc(val)}" step="10"></label>`;
 
     currentSketch.items.forEach((item, idx) => {
       const row = document.createElement('div');
@@ -877,12 +940,14 @@
           <button type="button" class="btn-outline btn-sm btn-del-row">삭제</button>
         </div>
         <div class="sketch-item-grid">
-          ${num('가로', 'w', item.w)}${num('깊이', 'd', item.d)}${num('높이', 'h', item.h)}
+          ${num('가로', 'w', item.w, item)}${num('깊이', 'd', item.d, item)}${num('높이', 'h', item.h, item)}
           <label>형태<select data-k="layout" class="form-control">${options({ I: '일자', L: 'ㄱ자(왼쪽)', R: 'ㄱ자(오른쪽)', U: 'ㄷ자' }, item.layout || 'I')}</select></label>
-          ${num('꺾인 길이', 'sideLength', item.sideLength || 0)}
-          ${item.category === 'sink' ? `<label>상부장<select data-k="hasUpper" class="form-control">${options({ 1: '있음', 0: '없음' }, item.hasUpper === false ? 0 : 1)}</select></label>${num('상부 높이', 'upperH', item.upperH || 700)}${num('상부 깊이', 'upperD', item.upperD || 350)}${num('벽면 높이', 'midH', item.midH || 650)}` : ''}
-          ${num('왼쪽에서', 'x', item.x)}${num('위에서', 'y', item.y)}
-          <label>벽면<select data-k="rot" class="form-control">${options({ 0: '위쪽 벽', 90: '왼쪽 벽', 180: '아래쪽 벽', 270: '오른쪽 벽' }, item.rot || 0)}</select></label>
+          ${num('꺾인 길이', 'sideLength', item.sideLength || 0, item)}
+          ${item.category === 'sink' ? `<label class="src-field${item.src && item.src.hasUpper ? ' src-' + item.src.hasUpper : ''}">상부장${tag(item, 'hasUpper')}<select data-k="hasUpper" class="form-control">${options({ 1: '있음', 0: '없음' }, item.hasUpper === false ? 0 : 1)}</select></label>${num('상부 높이', 'upperH', item.upperH || 700, item)}${num('상부 깊이', 'upperD', item.upperD || 350, item)}${num('벽면 높이', 'midH', item.midH || 650, item)}
+          ${num('개수대 중심', 'sinkPos', item.sinkPos, item)}${num('개수대 폭', 'sinkW', item.sinkW, item)}${num('가열대 중심', 'cookPos', item.cookPos, item)}${num('가열대 폭', 'cookW', item.cookW, item)}
+          <label class="src-field${item.src && item.src.cooktopType ? ' src-' + item.src.cooktopType : ''}">가열대 종류${tag(item, 'cooktopType')}<select data-k="cooktopType" class="form-control">${options({ '': '모름', gas: '가스레인지', induction: '인덕션' }, item.cooktopType || '')}</select></label>` : ''}
+          ${num('왼쪽에서', 'x', item.x, item)}${num('위에서', 'y', item.y, item)}
+          <label class="src-field${item.src && item.src.rot ? ' src-' + item.src.rot : ''}">벽면${tag(item, 'rot')}<select data-k="rot" class="form-control">${options({ 0: '위쪽 벽', 90: '왼쪽 벽', 180: '아래쪽 벽', 270: '오른쪽 벽' }, item.rot || 0)}</select></label>
         </div>
         <input type="text" data-k="notes" class="form-control" value="${esc(item.notes)}" placeholder="메모" aria-label="메모">
         ${item.uncertain ? '<button type="button" class="btn-outline btn-sm btn-checked">치수 확인 완료</button>' : ''}`;
@@ -891,8 +956,13 @@
           const key = el.dataset.k;
           if (key === 'hasUpper') item.hasUpper = el.value === '1';
           else if (['w', 'd', 'h', 'sideLength', 'rot', 'upperH', 'upperD', 'midH'].includes(key)) item[key] = Math.max(0, parseInt(el.value, 10) || 0);
-          else if (key === 'x' || key === 'y') item[key] = el.value === '' ? null : parseInt(el.value, 10);
+          else if (['x', 'y', 'sinkPos', 'sinkW', 'cookPos', 'cookW'].includes(key)) item[key] = el.value === '' ? null : Math.max(0, parseInt(el.value, 10) || 0);
+          else if (key === 'cooktopType') item[key] = el.value || null;
           else item[key] = el.value;
+          if (item.src && item.src[key] !== undefined) {
+            item.src[key] = 'user';
+            renderItemsTable();
+          }
           renderOverlayPins();
           drawPlans();
         };
@@ -976,6 +1046,16 @@
         h: low ? sp.lowerHeight : sp.ceilingHeight
       };
       if (it.category === 'sink') {
+        // 뷰어에서 칸 폭을 직접 고쳤으면 스케치 값으로 받아 둔다
+        const bays = it._bays || [];
+        if (bays.length && sp.sinkBayWidth !== bays[0]) {
+          next.sinkW = sp.sinkBayWidth;
+          if (it.src) it.src.sinkW = 'user';
+        }
+        if (bays.length && sp.cooktopBayWidth !== bays[1]) {
+          next.cookW = sp.cooktopBayWidth;
+          if (it.src) it.src.cookW = 'user';
+        }
         next.sideLength = it.layout === 'I' ? it.sideLength : sp.sideLength;
         next.hasUpper = sp.hasUpperCabinets;
         next.upperH = sp.upperHeight;
@@ -1094,8 +1174,17 @@
           it.midH = it.midH || 650;
         }
         const sameW = old && old.spec.totalWidth === it.w;
-        const sinkBay = sameW ? base.sinkBayWidth : Math.round(it.w * 0.37);
-        const cookBay = sameW ? base.cooktopBayWidth : Math.round(it.w * 0.33);
+        let sinkBay = sameW ? base.sinkBayWidth : Math.round(it.w * 0.37);
+        let cookBay = sameW ? base.cooktopBayWidth : Math.round(it.w * 0.33);
+        // 사진에서 읽은 칸 폭이 있으면 비율 대신 그 값을 쓴다
+        if (isSink && Number(it.sinkW) > 0) sinkBay = Number(it.sinkW);
+        if (isSink && Number(it.cookW) > 0) cookBay = Number(it.cookW);
+        if (sinkBay + cookBay > it.w) {
+          const k = it.w / (sinkBay + cookBay);
+          sinkBay = Math.round(sinkBay * k);
+          cookBay = it.w - sinkBay;
+        }
+        if (isSink) it._bays = [sinkBay, cookBay];
         const p = placed[idx];
         const tallType = /냉장고/.test(it.name) ? 'fridge' : (/팬트리|수납/.test(it.name) ? 'pantry' : 'appliance');
         return {
@@ -1128,6 +1217,7 @@
             upperHeight: isSink ? it.upperH : 700,
             upperDepth: isSink ? it.upperD : 350,
             midwayHeight: isSink ? it.midH : 650,
+            ...(isSink && it.cooktopType ? { cooktopType: it.cooktopType === 'gas' ? 'gas_3' : (base.cooktopType === 'gas_3' ? 'black_ind' : base.cooktopType) } : {}),
             floorPos: { x: p.x, y: p.y, rot: p.rot, w: it.w, d: it.d, roomW: room.width, roomD: room.depth }
           }
         };
@@ -1349,6 +1439,7 @@
               </button>
             </div>
 
+            <div id="sketch-source-summary" style="display:none;"></div>
             <div id="sketch-items-list"></div>
             <button type="button" class="btn-primary" id="btn-sketch-generate" style="margin-top:14px; padding:14px; font-size:15px; font-weight:800;">2D · 3D 만들기</button>
           </div>
@@ -1469,6 +1560,25 @@
       .sketch-item-grid label { font-size:11px; color:var(--text-secondary); min-width:0; }
       .sketch-item-row .form-control { width:100%; min-width:0; font-size:12px; padding:6px; box-sizing:border-box; }
       .sketch-empty { text-align:center; padding:24px; color:var(--text-tertiary); }
+      .src-tag { display:inline-block; margin-left:4px; padding:0 5px; border-radius:4px; font-size:10px; font-weight:700; line-height:16px; vertical-align:middle; }
+      .src-tag.src-read { background:#DCFCE7; color:#166534; }
+      .src-tag.src-guess { background:#FEF3C7; color:#92400E; }
+      .src-tag.src-none { background:#FEE2E2; color:#991B1B; }
+      .src-tag.src-user { background:#DBEAFE; color:#1E40AF; }
+      .src-field.src-guess .form-control { border-color:#F59E0B; background:#FFFBEB; }
+      .src-field.src-none .form-control { border-color:#EF4444; background:#FEF2F2; }
+      .src-field.src-read .form-control { border-color:#22C55E; }
+      #sketch-source-summary { border:1px solid var(--border); border-radius:8px; padding:10px 12px; margin-bottom:10px; font-size:12px; background:#FAFAFA; }
+      #sketch-source-summary ul { margin:4px 0 0; padding-left:18px; }
+      #sketch-source-summary li { margin:2px 0; }
+      .src-sum-title { font-weight:800; font-size:13px; margin-bottom:6px; }
+      .src-sum-title span { font-weight:500; font-size:11px; color:var(--text-secondary); margin-left:6px; }
+      .src-legend { font-size:11px; color:var(--text-secondary); margin-bottom:8px; line-height:1.9; }
+      .src-sec { margin-top:8px; }
+      .src-sec-none b { color:#B91C1C; }
+      .src-sec-guess b { color:#B45309; }
+      .src-sec-prog b { color:#334155; }
+      .src-ok { color:var(--text-tertiary); padding-left:4px; }
       .sketch-item-row.active-row {
         background: #FEF3C7 !important;
         outline: 2px solid #F59E0B;
