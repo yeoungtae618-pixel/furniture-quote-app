@@ -863,11 +863,18 @@ document.addEventListener('DOMContentLoaded', async () => {
         tabs.parentNode.insertBefore(bar, tabs.nextSibling);
         bar.querySelector('#cust-picker').addEventListener('change', (e) => {
           const id = e.target.value;
+          if (window.formulaDraft && window.formulaDraft.isDirty() && !confirm('산출표에 저장 안 한 변경이 있어요. 저장하지 않고 고객을 바꿀까요?')) {
+            e.target.value = linkedQuote ? linkedQuote.id : '';
+            return;
+          }
           if (!id) return window.woodpeckerApp.unlink();
           if (window.CustomerHub) window.CustomerHub.linkTo(id, currentView);
         });
         bar.querySelector('#cust-pick-card').onclick = () => linkedQuote && window.CustomerHub && window.CustomerHub.open(linkedQuote.id);
-        bar.querySelector('#cust-pick-new').onclick = () => window.CustomerHub && window.CustomerHub.openNew(made => window.CustomerHub.linkTo(made.id, currentView));
+        bar.querySelector('#cust-pick-new').onclick = () => {
+          if (linkedQuote && window.formulaDraft && window.formulaDraft.isDirty() && !confirm('산출표에 저장 안 한 변경이 있어요. 저장하지 않고 새 고객으로 넘어갈까요?')) return;
+          if (window.CustomerHub) window.CustomerHub.openNew(made => window.CustomerHub.linkTo(made.id, currentView));
+        };
         bar.classList.toggle('off-here', !WORK_VIEWS.includes(currentView));
       }
       bar.style.display = 'flex';
@@ -903,6 +910,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       this.showLinked(null);
     },
     linkOrder(q, view) {
+      const wasUnlinked = !state.editingQuoteId;
       state.editingQuoteId = q.id;
       state.sketchPlan = q.sketch || null;
       const set = (id, val) => {
@@ -937,7 +945,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         this.refresh();
       }
       if (state.sketchPlan && window.restoreSketch) window.restoreSketch(state.sketchPlan);
-      if (window.formulaDraft) window.formulaDraft.load(q.rough && q.rough.formula, q.id);
+      if (window.formulaDraft) window.formulaDraft.load(q.rough && q.rough.formula, q.id, wasUnlinked);
       this.showLinked(q);
       switchView(view || 'studio');
     },
