@@ -1,0 +1,62 @@
+# 관리자 앱 안드로이드 APK를 만들어 GitHub 릴리스(admin-app)에 올립니다.
+# 받는 주소(항상 같음):
+# https://github.com/yeoungtae618-pixel/furniture-quote-app/releases/download/admin-app/woodpecker-admin.apk
+name: Android APK
+
+on:
+  push:
+    paths:
+      - 'android-app/**'
+      - '.github/workflows/android-apk.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-apk
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      # 서명 키가 저장소 Secrets에 있으면 그걸로 서명 (없으면 기본 키)
+      - name: Prepare signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            echo "KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build APK
+        working-directory: android-app
+        env:
+          VERSION_CODE: ${{ github.run_number }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: gradle assembleRelease --no-daemon --stacktrace
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp android-app/app/build/outputs/apk/release/app-release.apk woodpecker-admin.apk
+          gh release delete admin-app --cleanup-tag -y || true
+          gh release create admin-app woodpecker-admin.apk \
+            --target "$GITHUB_SHA" \
+            --title "우드페커 견적 앱 (안드로이드)" \
+            --notes "휴대폰에서 woodpecker-admin.apk 를 눌러 받은 뒤 설치하세요. 버전 1.${{ github.run_number }}"
