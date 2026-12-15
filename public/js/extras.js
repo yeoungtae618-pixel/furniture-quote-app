@@ -214,7 +214,7 @@
     const d = saved.draft;
     try {
       if (Array.isArray(d.items) && d.items.length) window.woodpeckerApp.restoreItems(d.items, d.activeItemIndex);
-      if (d.formula) window.formulaDraft.set(d.formula);
+      // 산출표는 저장 버튼으로만 고객에 저장 → 새로고침하면 저장된 값으로 돌아감
       const image = saved.image.src || '';
       if (d.sketch && (d.sketch.items.length || image)) window.sketchDraft.set(d.sketch, image);
       Object.keys(d.fields || {}).forEach(id => {
@@ -228,6 +228,7 @@
         if (json.success) {
           window.state.editingQuoteId = d.editingQuoteId;
           window.woodpeckerApp.showLinked(json.quote);
+          window.formulaDraft.load(json.quote.rough && json.quote.rough.formula, d.editingQuoteId);
         }
       }
       window.switchView(d.view || 'orders');

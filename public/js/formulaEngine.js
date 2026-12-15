@@ -1064,7 +1064,7 @@ function refreshRoughSend() {
   const who = document.getElementById('fx-send-who');
   const note = document.getElementById('fx-send-note');
   const linked = !!(cust && window.state && window.state.editingQuoteId);
-  if (who) who.textContent = linked ? `${cust.customer.name} 고객에 자동 저장 중` : '고객을 고르면 자동 저장돼요';
+  if (who) who.textContent = linked ? `${cust.customer.name} 고객` : '고객을 고르면 링크를 보낼 수 있어요';
   if (note) note.textContent = linked ? (cust.customer.phone ? `문자는 ${cust.customer.phone} 으로 갑니다.` : '고객 휴대전화가 없어 문자는 못 보내요. 링크 복사를 쓰세요.') : '링크는 위에서 고객을 고른 뒤 보낼 수 있어요.';
   ['fx-send-sms', 'fx-send-copy'].forEach(id => { const b = document.getElementById(id); if (b) b.disabled = !linked; });
   const sms = document.getElementById('fx-send-sms');
@@ -1072,6 +1072,8 @@ function refreshRoughSend() {
 }
 
 function bindRoughSend() {
+  const saveBtn = document.getElementById('fx-save');
+  if (saveBtn) saveBtn.onclick = onSaveClick;
   const toast = (m) => typeof showToast === 'function' && showToast(m);
   const needRows = () => {
     if (calculateStandardFormula(currentFormulaState).supplyTotal > 0) return true;
@@ -1083,6 +1085,7 @@ function bindRoughSend() {
   if (byId('fx-send-pdf')) byId('fx-send-pdf').onclick = () => { if (needRows()) window.RoughQuote.savePdf(roughQuoteData()); };
   if (byId('fx-send-copy')) byId('fx-send-copy').onclick = async () => {
     if (!needRows()) return;
+    if (isRoughDirty() && !confirm('저장 안 한 변경이 있어요. 저장하고 링크를 복사할까요?')) return;
     try {
       await saveRoughNow();
       const link = roughLink();
@@ -1096,7 +1099,8 @@ function bindRoughSend() {
     const data = roughQuoteData();
     const company = data.company.name || '';
     const text = `[${company}] ${cust.customer.name}님 가견적입니다.\n합계 ${data.grand.toLocaleString()}원 (VAT 포함)\n${roughLink()}`;
-    if (!confirm(`${cust.customer.phone} 으로 아래 문자를 보낼까요?\n\n${text}`)) return;
+    const note = isRoughDirty() ? '\n\n(저장 안 한 변경이 있어 지금 값으로 저장한 뒤 보냅니다)' : '';
+    if (!confirm(`${cust.customer.phone} 으로 아래 문자를 보낼까요?\n\n${text}${note}`)) return;
     try {
       await saveRoughNow();
       const res = await window.woodpeckerApp.sendSms(cust.customer.phone, text);
@@ -1106,22 +1110,43 @@ function bindRoughSend() {
   refreshRoughSend();
 }
 
-/* 연결된 고객에 산출표 자동 저장 */
-let roughSaveTimer = null;
+/* 산출표 저장: 저장 버튼을 눌러야만 고객에 저장 (실수로 넣은 값이 박히지 않게) */
 let roughSavedKey = '';
-let roughSaveQuiet = false;
+let saveAfterLink = false;
 
 function roughPayload() {
   const data = roughQuoteData();
   return { formula: jobOnly(currentFormulaState), sheet: { rows: data.rows, supply: data.supply, vat: data.vat, grand: data.grand } };
 }
 
+function roughKey() {
+  const id = window.state && window.state.editingQuoteId;
+  return (id || '') + JSON.stringify(jobOnly(currentFormulaState));
+}
+
+function isRoughDirty() {
+  if (!formulaReady) return false;
+  if (window.state && window.state.editingQuoteId) return roughKey() !== roughSavedKey;
+  return calculateStandardFormula(currentFormulaState).supplyTotal > 0;
+}
+
+function refreshSaveState() {
+  const linked = !!(window.state && window.state.editingQuoteId);
+  const dirty = isRoughDirty();
+  const el = document.getElementById('fx-save-state');
+  const btn = document.getElementById('fx-save');
+  if (el) {
+    el.textContent = !linked ? (dirty ? '저장 안 됨 · 고객을 고르면 저장할 수 있어요' : '') : (dirty ? '저장 안 됨' : '저장됨');
+    el.classList.toggle('dirty', dirty);
+  }
+  if (btn) btn.classList.toggle('dirty', dirty);
+}
+
 async function saveRoughNow() {
-  clearTimeout(roughSaveTimer);
   const id = window.state && window.state.editingQuoteId;
   if (!id) return false;
   const payload = roughPayload();
-  const key = id + JSON.stringify(payload.formula);
+  const key = roughKey();
   if (key === roughSavedKey) return true;
   const res = await fetch('/api/quotes/' + id, {
     method: 'PATCH',
@@ -1132,37 +1157,59 @@ async function saveRoughNow() {
   if (!res.ok || !json.success) throw new Error(json.message || '산출표 저장 실패');
   roughSavedKey = key;
   if (window.woodpeckerApp && window.woodpeckerApp.rememberQuote) window.woodpeckerApp.rememberQuote(json.quote);
+  refreshSaveState();
   return true;
 }
 
-function scheduleRoughSave() {
-  if (roughSaveQuiet || !window.state || !window.state.editingQuoteId) return;
-  clearTimeout(roughSaveTimer);
-  roughSaveTimer = setTimeout(() => {
-    saveRoughNow().catch(err => { if (typeof showToast === 'function') showToast(err.message); });
-  }, 1200);
+async function onSaveClick() {
+  const toast = (m) => typeof showToast === 'function' && showToast(m);
+  if (!(window.state && window.state.editingQuoteId)) {
+    // 고객이 없으면 새 고객을 등록하고 그 고객에 저장 (기존 고객은 위 드롭다운에서 고르면 됨)
+    toast('저장할 고객을 등록하세요. 기존 고객이면 위에서 고르세요.');
+    saveAfterLink = true;
+    if (window.CustomerHub) window.CustomerHub.openNew(made => window.CustomerHub.linkTo(made.id, 'formula'));
+    return;
+  }
+  try {
+    await saveRoughNow();
+    const cust = window.woodpeckerApp.linkedCustomer();
+    toast(`${cust ? cust.customer.name + ' 고객에 ' : ''}저장했습니다.`);
+  } catch (err) { alert(err.message); }
 }
+
+window.addEventListener('beforeunload', (e) => {
+  if (window.state && window.state.editingQuoteId && isRoughDirty()) {
+    e.preventDefault();
+    e.returnValue = '';
+  }
+});
 
 window.formulaDraft = {
   get: () => (formulaReady ? { ...currentFormulaState } : null),
-  // 고객을 고르면 그 고객의 산출표로 바꾸기 (없으면 빈 산출표)
-  // carryOver: 고객 없이 넣던 값이 있고, 고른 고객에 저장된 산출표가 없으면 그 값을 그 고객에 넘겨 저장
+  isDirty: () => !!(window.state && window.state.editingQuoteId) && isRoughDirty(),
+  // 고객을 고르면 그 고객의 저장된 산출표로 바꾸기 (없으면 빈 산출표)
+  // carryOver: 고객 없이 넣던 값이 있고 고른 고객에 저장된 산출표가 없으면, 그 값을 그대로 둠 (저장 버튼으로 저장)
   load(saved, quoteId, carryOver) {
     initFormulaEngine();
     const hasSaved = saved && Object.keys(saved).length > 0;
+    const pendingSave = saveAfterLink;
+    saveAfterLink = false;
     if (quoteId && carryOver && !hasSaved && calculateStandardFormula(currentFormulaState).supplyTotal > 0) {
       roughSavedKey = '';
       refreshRoughSend();
-      scheduleRoughSave();
-      if (typeof showToast === 'function') showToast('입력하던 산출표를 이 고객에 저장합니다.');
+      refreshSaveState();
+      if (pendingSave) {
+        saveRoughNow().then(() => typeof showToast === 'function' && showToast('입력하던 산출표를 이 고객에 저장했습니다.'))
+          .catch(err => alert(err.message));
+      } else if (typeof showToast === 'function') {
+        showToast('입력하던 값을 그대로 두었습니다. 저장을 눌러야 이 고객에 저장됩니다.');
+      }
       return;
     }
-    roughSaveQuiet = true;
     currentFormulaState = { ...currentFormulaState, ...blankJob(), ...jobOnly(saved || {}) };
     renderFormulaInputs(true);
+    roughSavedKey = quoteId ? roughKey() : '';
     updateFormulaSimulation();
-    roughSaveQuiet = false;
-    roughSavedKey = quoteId ? quoteId + JSON.stringify(jobOnly(currentFormulaState)) : '';
     refreshRoughSend();
     if (document.getElementById('view-cost')?.style.display !== 'none' && costReady) updateCostView();
   },
@@ -1236,7 +1283,7 @@ function syncFormulaFromCurrentStudio() {
 function updateFormulaSimulation() {
   const stdQuote = calculateStandardFormula(currentFormulaState);
   renderFormulaSheet(stdQuote);
-  scheduleRoughSave();
+  refreshSaveState();
   // 자동 계산 칸의 안내값(placeholder)과 힌트 갱신
   renderFormulaInputs(false);
 }
