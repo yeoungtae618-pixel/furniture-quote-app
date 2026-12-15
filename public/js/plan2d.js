@@ -212,7 +212,7 @@ class KitchenPlan2DEngine {
     let acc = startPx;
     return segs.map((g, i) => {
       const x1 = i === segs.length - 1 ? endPx : acc + Number(g.w) / sum * (endPx - startPx);
-      const out = { t: g.t || 'door', w: Number(g.w), x0: acc, x1 };
+      const out = { t: g.t || 'door', w: Number(g.w), h: Number(g.h) > 0 ? Number(g.h) : null, x0: acc, x1 };
       acc = x1;
       return out;
     });
@@ -252,7 +252,7 @@ class KitchenPlan2DEngine {
 
   // 꺾인 쪽 칸 (코너부터 끝까지). 꺾인 길이와 크게 다르면 null
   wingList(s, key, sideL) {
-    const segs = Array.isArray(s[key]) ? s[key].filter(g => g && Number(g.w) > 0).map(g => ({ t: g.t || 'door', w: Number(g.w), under: g.under || null })) : [];
+    const segs = Array.isArray(s[key]) ? s[key].filter(g => g && Number(g.w) > 0).map(g => ({ t: g.t || 'door', w: Number(g.w), under: g.under || null, h: Number(g.h) > 0 ? Number(g.h) : null })) : [];
     const sum = segs.reduce((a, g) => a + g.w, 0);
     if (!segs.length || Math.abs(sum - sideL) > sideL * 0.1) return null;
     return segs;
@@ -279,7 +279,8 @@ class KitchenPlan2DEngine {
     const wingNet = hasSide ? Math.max(0, sideL - lD) : 0;
     const wingDmm = Number(s.wingDepth) > 200 && Number(s.wingDepth) < 1500 ? Number(s.wingDepth) : lD;
     const ceilMm = Number(s.ceilingHeight) || 0;
-    const moldH = s.hasUpperCabinets && ceilMm > lH + mH + uH ? ceilMm - (lH + mH + uH) : 0;
+    // 몰딩 높이: 직접 넣은 값이 있으면 그대로, 없으면 천장 - (하부+벽면+상부)
+    const moldH = !s.hasUpperCabinets ? 0 : (Number(s.moldHeight) > 0 ? Number(s.moldHeight) : (ceilMm > lH + mH + uH ? ceilMm - (lH + mH + uH) : 0));
 
     // 1mm = 0.22 SVG unit
     const sc = 0.22;
@@ -761,7 +762,7 @@ class KitchenPlan2DEngine {
                 <line x1="${(g.x0 + g.x1) / 2 - 14}" y1="${dy + 7}" x2="${(g.x0 + g.x1) / 2 + 14}" y2="${dy + 7}" stroke="#626262" stroke-width="1.8" stroke-linecap="round"/>`);
             }
             segLeaves.push({ x1: g.x0, x2: g.x1, w: g.w });
-          } else if (g.t === 'filler' || g.t === 'open' || g.t === 'corner' || w < 40 * sc * 10 / 2.2) {
+          } else if (g.t === 'filler' || g.t === 'ep' || g.t === 'open' || g.t === 'corner' || w < 40 * sc * 10 / 2.2) {
             parts.push(`<rect x="${g.x0}" y="${bodyTopY}" width="${w}" height="${bodyPxH}" fill="${g.t === 'open' ? '#FFFFFF' : doorFill}" stroke="#313131" stroke-width="1.2"${g.t === 'corner' ? ' stroke-dasharray="4,3"' : ''}/>`);
             segLeaves.push({ x1: g.x0, x2: g.x1, w: g.w });
           } else if (g.w > 550) {
@@ -821,12 +822,14 @@ class KitchenPlan2DEngine {
           ups.forEach(g => {
             const w = g.x1 - g.x0;
             if (g.t === 'open') return;
-            if (g.t === 'filler' || w < 40 * sc * 10 / 2.2) {
-              parts.push(`<rect x="${g.x0}" y="${uTopY}" width="${w}" height="${uPxH}" fill="${doorFill}" stroke="#313131" stroke-width="1.2"/>`);
+            // 칸 높이(h)를 따로 넣었으면: 후드(침니)는 아래에 붙여 h만큼, 나머지 장은 위에 붙여 h만큼
+            const ghPx = g.h ? Math.min(g.h, uH) * sc : uPxH;
+            if (g.t === 'filler' || g.t === 'ep' || w < 40 * sc * 10 / 2.2) {
+              parts.push(`<rect x="${g.x0}" y="${uTopY}" width="${w}" height="${ghPx}" fill="${doorFill}" stroke="#313131" stroke-width="1.2"/>`);
             } else if (g.t === 'hood' && s.hoodType === 'chimney') {
               // 침니 후드: 칸 폭 그대로 후드 박스 + 천장까지 연통
               const cx = (g.x0 + g.x1) / 2;
-              const boxH = 180 * sc;
+              const boxH = (g.h || 180) * sc;
               const chTop = uTopY - moldH * sc;
               parts.push(`
                 <rect x="${g.x0}" y="${uBotY - boxH}" width="${w}" height="${boxH}" fill="#CBD5E1" stroke="#334155" stroke-width="1.3"/>
@@ -834,13 +837,21 @@ class KitchenPlan2DEngine {
                 <text x="${cx}" y="${uBotY - boxH / 2 + 3.5}" text-anchor="middle" font-size="9" font-weight="800" fill="#334155">후드</text>`);
             } else {
               if (g.w > 550) {
-                parts.push(drawDoorLeaf(g.x0, uTopY, w / 2, uPxH, 'left'));
-                parts.push(drawDoorLeaf(g.x0 + w / 2, uTopY, w / 2, uPxH, 'right'));
-              } else parts.push(drawDoorLeaf(g.x0, uTopY, w, uPxH, 'left'));
+                parts.push(drawDoorLeaf(g.x0, uTopY, w / 2, ghPx, 'left'));
+                parts.push(drawDoorLeaf(g.x0 + w / 2, uTopY, w / 2, ghPx, 'right'));
+              } else parts.push(drawDoorLeaf(g.x0, uTopY, w, ghPx, 'left'));
               if (g.t === 'hood') {
-                parts.push(`<rect x="${g.x0 + 4}" y="${uBotY - 6}" width="${w - 8}" height="6" fill="#94A3B8"/>
-                  <text x="${(g.x0 + g.x1) / 2}" y="${uTopY + uPxH / 2 + 4}" text-anchor="middle" font-size="10" font-weight="800" fill="#334155">후드</text>`);
+                // 히든 후드: 짧은 후드장 아래에 후드 몸통
+                const hb = uTopY + ghPx;
+                if (g.h && g.h < uH) parts.push(`<rect x="${g.x0 + 4}" y="${hb}" width="${w - 8}" height="${Math.min(90 * sc, uBotY - hb)}" fill="#CBD5E1" stroke="#334155" stroke-width="1"/>`);
+                else parts.push(`<rect x="${g.x0 + 4}" y="${uBotY - 6}" width="${w - 8}" height="6" fill="#94A3B8"/>`);
+                parts.push(`<text x="${(g.x0 + g.x1) / 2}" y="${uTopY + ghPx / 2 + 4}" text-anchor="middle" font-size="10" font-weight="800" fill="#334155">후드</text>`);
               }
+            }
+            // 높이를 따로 넣은 칸은 세로 치수 표시
+            if (g.h && g.h < uH && w >= 30) {
+              const y0 = g.t === 'hood' && s.hoodType === 'chimney' ? uBotY - g.h * sc : uTopY;
+              parts.push(`<text x="${(g.x0 + g.x1) / 2}" y="${y0 + g.h * sc + 11}" text-anchor="middle" font-size="8.5" font-weight="700" fill="#B45309">H${fmt(g.h)}</text>`);
             }
           });
           // 상부장 칸 치수
@@ -849,7 +860,7 @@ class KitchenPlan2DEngine {
         } else if (ex.custom) {
           ex.segs.forEach(g => {
             const w = g.x1 - g.x0;
-            if (g.t === 'filler' || g.t === 'corner' || w < 40 * sc * 10 / 2.2) {
+            if (g.t === 'filler' || g.t === 'ep' || g.t === 'corner' || w < 40 * sc * 10 / 2.2) {
               parts.push(`<rect x="${g.x0}" y="${uTopY}" width="${w}" height="${uPxH}" fill="${doorFill}" stroke="#313131" stroke-width="1.2"/>`);
             } else if (g.t === 'cook' && s.hoodType === 'chimney') {
               const cx = (g.x0 + g.x1) / 2;

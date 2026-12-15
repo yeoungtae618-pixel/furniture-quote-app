@@ -1244,7 +1244,7 @@ class Furniture3DEngine {
   upperModules(startX, width) {
     const segs = this.spec.upperSegments;
     if (!Array.isArray(segs) || !segs.length) return null;
-    let list = segs.filter(g => g && Number(g.w) > 0).map(g => ({ t: String(g.t || 'door'), w: Number(g.w) }));
+    let list = segs.filter(g => g && Number(g.w) > 0).map(g => ({ t: String(g.t || 'door'), w: Number(g.w), h: Number(g.h) > 0 ? Number(g.h) / 1000 : null }));
     const sum0 = list.reduce((a, g) => a + g.w, 0);
     const total = Number(this.spec.totalWidth) || sum0;
     if (!list.length || Math.abs(sum0 - total) > total * 0.1) return null;
@@ -1252,7 +1252,7 @@ class Furniture3DEngine {
     let x = startX;
     return list.map(g => {
       const w = g.w / sum * width;
-      const out = { width: w, isHood: g.t === 'hood', isFiller: w < 0.15 || g.t === 'filler', isOpen: g.t === 'open', x0: x };
+      const out = { width: w, h: g.h, isHood: g.t === 'hood', isFiller: w < 0.15 || g.t === 'filler' || g.t === 'ep', isOpen: g.t === 'open', x0: x };
       x += w;
       return out;
     });
@@ -1290,7 +1290,7 @@ class Furniture3DEngine {
     if (lt !== 'l_left' && lt !== 'l_right') return null;
     const segs = this.spec[key];
     if (!Array.isArray(segs) || !segs.length) return null;
-    const list = segs.filter(g => g && Number(g.w) > 0).map(g => ({ t: String(g.t || 'door'), w: Number(g.w), under: g.under || null }));
+    const list = segs.filter(g => g && Number(g.w) > 0).map(g => ({ t: String(g.t || 'door'), w: Number(g.w), under: g.under || null, h: Number(g.h) > 0 ? Number(g.h) : null }));
     const sum = list.reduce((a, g) => a + g.w, 0);
     const L = Number(this.spec.sideLength) || sum;
     return list.length && Math.abs(sum - L) <= L * 0.1 ? list : null;
@@ -1311,7 +1311,7 @@ class Furniture3DEngine {
       d = b;
       if (b - a < 0.005) return;
       const x0 = isLeft ? -b : a;
-      out.push({ type: TYPE[g.t] || g.t, t: g.t, under: g.under || null, x0, w: b - a, cx: x0 + (b - a) / 2 });
+      out.push({ type: TYPE[g.t] || g.t, t: g.t, under: g.under || null, h: g.h || null, x0, w: b - a, cx: x0 + (b - a) / 2 });
     });
     return out.sort((m, n) => m.x0 - n.x0);
   }
@@ -1340,7 +1340,7 @@ class Furniture3DEngine {
       const ups = this.spec.hasUpperCabinets ? this.wingSegList('wingUpperSegments') : null;
       if (ups) {
         const um = this.wingLocalModules(ups, sideLen, upperD);
-        const mods2 = um.map(m => ({ width: m.w, isHood: m.t === 'hood', isFiller: m.w < 0.15 || m.t === 'filler', isOpen: m.t === 'open' }));
+        const mods2 = um.map(m => ({ width: m.w, h: Number(m.h) > 0 ? Number(m.h) / 1000 : null, isHood: m.t === 'hood', isFiller: m.w < 0.15 || m.t === 'filler' || m.t === 'ep', isOpen: m.t === 'open' }));
         if (um.length) this.buildUpperCabinets(um[0].x0, um.reduce((a, m) => a + m.w, 0), lowerH, midwayH, upperH, upperD, 0, 0, 0, mods2);
       }
     } finally {
@@ -2708,7 +2708,7 @@ class Furniture3DEngine {
         this.kitchenGroup.add(oven);
         if (mod.under === 'drawer') this.buildDrawerModule(cx, bayW, bodyH - nicheH, plinthH, lowerD);
         else this.buildSwingDoors(cx, bayW, bodyH - nicheH, plinthH, lowerD, 1, false);
-      } else if (bayW < 0.15 || mod.type === 'filler') {
+      } else if (bayW < 0.15 || mod.type === 'filler' || mod.type === 'ep') {
         // 마감(휠라) 칸: 문 없이 판 하나
         const fp = new THREE.Mesh(new THREE.BoxGeometry(Math.max(0.004, bayW - 0.004), bodyH - 0.008, 0.018), this.doorMat);
         fp.position.set(cx, bodyY, lowerD + 0.009);
@@ -3451,10 +3451,11 @@ class Furniture3DEngine {
     const upperY = lowerH + midwayH + upperH / 2;
     const upperCZ = upperD / 2;
     const T = 0.018;
-    const ceilH = Math.max(lowerH + midwayH + upperH + 0.05, this.spec.ceilingHeight / 1000);
+    const moldSet = Number(this.spec.moldHeight) > 0 ? Number(this.spec.moldHeight) / 1000 : 0;
+    const ceilH = moldSet ? lowerH + midwayH + upperH + moldSet : Math.max(lowerH + midwayH + upperH + 0.05, this.spec.ceilingHeight / 1000);
     const isChimney = this.spec.hoodType === 'chimney';
 
-    const modules = modsOverride || this.upperModules(startX, totalW) || this.runModules(startX, totalW).map(m => ({ width: m.w, isHood: m.type === 'cooktop', isFiller: m.w < 0.15 || m.type === 'filler' }));
+    const modules = modsOverride || this.upperModules(startX, totalW) || this.runModules(startX, totalW).map(m => ({ width: m.w, isHood: m.type === 'cooktop', isFiller: m.w < 0.15 || m.type === 'filler' || m.type === 'ep' }));
     const segUpper = Boolean(modsOverride || this.upperModules(0, 1));
 
     let curX = startX;
@@ -3462,18 +3463,22 @@ class Furniture3DEngine {
     modules.forEach((mod) => {
       const bayW = mod.width;
       const cx = curX + bayW / 2;
+      // 칸 높이를 따로 넣었으면 그 높이로 (위쪽에 붙임)
+      const uh = mod.h && mod.h < upperH ? mod.h : upperH;
+      const uy = lowerH + midwayH + upperH - uh / 2;
 
       if (mod.isOpen) {
         // 빈칸: 상부장 없음
       } else if (mod.isFiller) {
-        const fp = new THREE.Mesh(new THREE.BoxGeometry(Math.max(0.004, bayW - 0.004), upperH, 0.018), this.doorMat);
-        fp.position.set(cx, upperY, upperD + 0.009);
+        const fp = new THREE.Mesh(new THREE.BoxGeometry(Math.max(0.004, bayW - 0.004), uh, 0.018), this.doorMat);
+        fp.position.set(cx, uy, upperD + 0.009);
         this.kitchenGroup.add(fp);
       } else if (mod.isHood && isChimney) {
         const hoodW = segUpper ? Math.max(0.3, bayW - 0.01) : Math.min(0.88, bayW - 0.04);
-        const hoodH = 0.056;
+        // 후드 박스 높이: 칸 높이를 넣었으면 그 값 (아래쪽에 붙임)
+        const hoodH = mod.h && mod.h < upperH ? mod.h : 0.056;
         const hoodD = 0.47;
-        const hoodY = lowerH + midwayH + 0.028;
+        const hoodY = lowerH + midwayH + hoodH / 2;
 
         const canopy = new THREE.Mesh(new THREE.BoxGeometry(hoodW, hoodH, hoodD), this.stainlessMat);
         canopy.position.set(cx, hoodY, hoodD / 2);
@@ -3494,35 +3499,37 @@ class Furniture3DEngine {
         btnBar.position.set(cx, hoodY, hoodD + 0.002);
         this.kitchenGroup.add(btnBar);
       } else {
-        const lp = new THREE.Mesh(new THREE.BoxGeometry(T, upperH, upperD), this.carcassWoodMat);
-        lp.position.set(curX + T / 2, upperY, upperCZ);
+        const lp = new THREE.Mesh(new THREE.BoxGeometry(T, uh, upperD), this.carcassWoodMat);
+        lp.position.set(curX + T / 2, uy, upperCZ);
         lp.castShadow = true;
         this.kitchenGroup.add(lp);
 
-        const rp = new THREE.Mesh(new THREE.BoxGeometry(T, upperH, upperD), this.carcassWoodMat);
-        rp.position.set(curX + bayW - T / 2, upperY, upperCZ);
+        const rp = new THREE.Mesh(new THREE.BoxGeometry(T, uh, upperD), this.carcassWoodMat);
+        rp.position.set(curX + bayW - T / 2, uy, upperCZ);
         rp.castShadow = true;
         this.kitchenGroup.add(rp);
 
         const tp = new THREE.Mesh(new THREE.BoxGeometry(bayW - 2 * T, T, upperD), this.carcassWoodMat);
-        tp.position.set(cx, upperY + upperH / 2 - T / 2, upperCZ);
+        tp.position.set(cx, uy + uh / 2 - T / 2, upperCZ);
         this.kitchenGroup.add(tp);
 
         const bp = new THREE.Mesh(new THREE.BoxGeometry(bayW - 2 * T, T, upperD), this.carcassWoodMat);
-        bp.position.set(cx, upperY - upperH / 2 + T / 2, upperCZ);
+        bp.position.set(cx, uy - uh / 2 + T / 2, upperCZ);
         this.kitchenGroup.add(bp);
 
         if (mod.isHood) {
-          const hiddenHood = new THREE.Mesh(new THREE.BoxGeometry(bayW - 0.04, 0.036, upperD - 0.02), this.stainlessDarkMat);
-          hiddenHood.position.set(cx, upperY - upperH / 2 + 0.018, upperCZ);
+          // 짧은 후드장이면 장 아래에 후드 몸통이 보이게
+          const hh = uh < upperH ? Math.min(0.09, upperH - uh) : 0.036;
+          const hiddenHood = new THREE.Mesh(new THREE.BoxGeometry(bayW - 0.04, hh, upperD - 0.02), this.stainlessDarkMat);
+          hiddenHood.position.set(cx, uy - uh / 2 - (uh < upperH ? hh / 2 : -hh / 2), upperCZ);
           this.kitchenGroup.add(hiddenHood);
         } else {
           const shelf = new THREE.Mesh(new THREE.BoxGeometry(bayW - 2 * T, T, upperD - 0.03), this.carcassWoodMat);
-          shelf.position.set(cx, upperY, upperCZ);
+          shelf.position.set(cx, uy, upperCZ);
           this.kitchenGroup.add(shelf);
         }
 
-        this.buildSwingDoors(cx, bayW, upperH, lowerH + midwayH, upperD, bayW > 0.55 ? 2 : 1, true);
+        this.buildSwingDoors(cx, bayW, uh, lowerH + midwayH + upperH - uh, upperD, bayW > 0.55 ? 2 : 1, true);
       }
 
       curX += bayW;
@@ -3530,7 +3537,7 @@ class Furniture3DEngine {
 
     // 상부장 상단 천장 써라운딩 마감판 (실제 한국 아파트 인테리어 씽크대 필수 디테일)
     const upperTopY = lowerH + midwayH + upperH;
-    const fillerH = ceilH - upperTopY + 0.08;
+    const fillerH = moldSet ? moldSet : ceilH - upperTopY + 0.08;
     if (fillerH > 0.02 && segUpper) {
       // 사진 칸대로: 상부장이 있는 구간에만 몰딩 (빈칸·침니 후드 위 제외) — 2D 입면도와 같은 규칙
       let x = startX;
@@ -3754,7 +3761,8 @@ class Furniture3DEngine {
       this.dimBadges.upperH.innerText = `상부 H:${this.spec.upperHeight}`;
       this.dimBadges.depth.innerText = `깊이 D:${this.spec.lowerDepth}`;
       this.dimBadges.wingLen.innerText = `날개 L:${this.spec.sideLength.toLocaleString()}mm`;
-      this.dimBadges.totalH.innerText = `총 높이 ${(this.spec.lowerHeight + this.spec.midwayHeight + this.spec.upperHeight).toLocaleString()}mm`;
+      const stackH = this.spec.lowerHeight + this.spec.midwayHeight + this.spec.upperHeight + (Number(this.spec.moldHeight) || 0);
+      this.dimBadges.totalH.innerText = Number(this.spec.moldHeight) > 0 ? `천장 ${stackH.toLocaleString()}mm (몰딩 ${this.spec.moldHeight})` : `총 높이 ${stackH.toLocaleString()}mm`;
 
       const wingX = isLeftL ? (startX + lowerD / 2) : (totalW / 2 - lowerD / 2);
       const runAt = type => {
@@ -3886,7 +3894,7 @@ class Furniture3DEngine {
     const roomKeys = new Set(['layoutType', 'sideLength', 'totalWidth', 'ceilingHeight', 'wallDesign', 'floorDesign']);
     const kitchenKeys = new Set([
       'category', 'wardrobeDepth', 'islandDepth', 'layoutType', 'sideLength', 'wingHasUpper',
-      'totalWidth', 'ceilingHeight', 'lowerHeight', 'lowerDepth', 'sinkBayWidth', 'prepBayWidth', 'cooktopBayWidth', 'bayOrder', 'segments', 'upperSegments', 'wingDepth', 'wingSegments', 'wingUpperSegments', 'backShelf',
+      'totalWidth', 'ceilingHeight', 'lowerHeight', 'lowerDepth', 'sinkBayWidth', 'prepBayWidth', 'cooktopBayWidth', 'bayOrder', 'segments', 'upperSegments', 'wingDepth', 'wingSegments', 'wingUpperSegments', 'backShelf', 'moldHeight',
       'tallCabinet', 'tallCabinetWidth', 'tallCabinetType',
       'upperHeight', 'upperDepth', 'midwayHeight', 'hasUpperCabinets',
       'doorColor', 'doorStyle', 'countertopType', 'handleType', 'handleColor',

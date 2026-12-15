@@ -815,16 +815,16 @@ const SKETCH_PROMPT = `당신은 대한민국 맞춤 가구·인테리어 30년 
    - ㄱ자·ㄷ자로 꺾인 주방은 벽마다 나누지 말고 품목 하나로 만들고 layout과 sideLength로 꺾인 쪽을 적으세요. 이때 w는 정면(가장 긴 쪽) 길이입니다.
    - segments: 싱크대 정면(가장 긴 쪽)을 왼쪽부터 오른쪽까지 칸으로 나눈 목록. 스케치에 칸 치수가 적혀 있으면 빠짐없이 그대로 적으세요.
      각 칸은 { "t": 종류, "w": 폭mm, "read": 사진에 숫자로 적혀 있으면 true }. 종류는 다음 중 하나:
-     "corner"(ㄱ자 코너 부분), "sink"(개수대), "cook"(가스레인지/인덕션 칸), "drawer"(서랍), "door"(일반 수납 문), "filler"(마감재·휠라, 보통 20~100mm), "open"(빈칸·오픈), "dishwasher"(식기세척기), "micro"(전자레인지·오븐 자리), "spice"(양념장·좁은 빼는 장)
+     "corner"(ㄱ자 코너 부분), "sink"(개수대), "cook"(가스레인지/인덕션 칸), "drawer"(서랍), "door"(일반 수납 문), "filler"(마감재·휠라, 보통 20~100mm), "open"(빈칸·오픈), "dishwasher"(식기세척기), "micro"(전자레인지·오븐 자리), "spice"(양념장·좁은 빼는 장), "ep"(벽 끝 EP 마감판)
      가스대·전자레인지 칸 밑이 서랍이면 그 칸에 "under": "drawer"를 붙이세요.
      칸 폭의 합은 w와 같아야 합니다. 칸 구분이 안 보이면 빈 배열 []로 두세요.
-   - upperSegments: 상부장 정면을 왼쪽부터 오른쪽까지 칸으로 나눈 목록. 형식은 segments와 같고 종류는 "door"(상부장 문), "hood"(후드가 들어가는 칸), "open"(상부장 없는 빈칸), "filler"(마감), "corner"(코너). 합은 w와 같아야 합니다. 상부장 칸 치수가 적혀 있으면 빠짐없이 적으세요. 상부장이 없거나 칸 구분이 안 보이면 [].
+   - upperSegments: 상부장 정면을 왼쪽부터 오른쪽까지 칸으로 나눈 목록. 형식은 segments와 같고 종류는 "door"(상부장 문), "hood"(후드가 들어가는 칸), "open"(상부장 없는 빈칸), "filler"(마감), "ep"(EP 마감판), "corner"(코너). 합은 w와 같아야 합니다. 어떤 칸만 다른 칸보다 높이가 짧게 적혀 있으면(예: 후드 박스 180) 그 칸에 "h": 180 을 넣으세요. 상부장 칸 치수가 적혀 있으면 빠짐없이 적으세요. 상부장이 없거나 칸 구분이 안 보이면 [].
    - hoodType: 후드가 상부장 안에 들어가면(히든·빌트인·슬라이딩 후드) "hidden", 벽에 거는 침니 후드면 "chimney", 언급이 없으면 null.
    - 상부장 높이·깊이가 적혀 있으면 upperH·upperD에 꼭 적고 read에 넣으세요.
    - ㄱ자·ㄷ자는 꺾인 쪽도 반드시 칸으로 적으세요. 메모(notes)에만 적고 빠뜨리면 안 됩니다. 가스대·후드가 꺾인 쪽에 있는 경우가 많습니다.
      wingSegments: 꺾인 쪽 하부장 칸 목록. 코너에서 시작해서 꺾인 쪽 끝까지 순서대로. 형식은 segments와 같고 합은 sideLength와 같아야 합니다. 첫 칸은 보통 "corner"이고, 그 폭은 정면 하부장 깊이까지 포함한 길이입니다 (예: 문 앞 440 + 깊이 600 = 1040).
      wingUpperSegments: 꺾인 쪽 상부장 칸 목록. 코너에서 시작. 꺾인 쪽에 상부장이 없고 후드만 있으면 후드 앞뒤는 "open"으로 채워 합이 sideLength가 되게 하세요. 없으면 [].
-     후드 칸("hood")은 후드가 실제로 있는 쪽 목록(정면이면 upperSegments, 꺾인 쪽이면 wingUpperSegments)에 넣으세요. 후드 박스 폭(예: 965)을 칸 폭으로 하고, 양옆 마감판(EP)은 "filler"로 적으세요.
+     후드 칸("hood")은 후드가 실제로 있는 쪽 목록(정면이면 upperSegments, 꺾인 쪽이면 wingUpperSegments)에 넣으세요. 후드 박스 폭(예: 965)을 칸 폭으로 하고, 양옆 마감판(EP)은 "ep"로 적으세요.
    - moldH: 상부장 위 천장 몰딩 높이가 적혀 있으면 mm (예: 90). 전체 높이(바닥~천장, 예: 2290)가 적혀 있으면 room.ceilingHeight에 적으세요.
    - backShelf: 상판 뒤 선반(뒷선반) 깊이가 적혀 있으면 mm (예: 100), 없으면 null.
 9. 값의 출처를 정직하게 표시하세요. 이 표시를 보고 사용자가 스케치에 무엇을 더 적어야 할지 판단합니다.
@@ -899,7 +899,7 @@ function sourceMap(raw, keys) {
   return src;
 }
 
-const SEG_TYPES = ['corner', 'sink', 'cook', 'drawer', 'door', 'filler', 'open', 'dishwasher', 'hood', 'micro', 'spice'];
+const SEG_TYPES = ['corner', 'sink', 'cook', 'drawer', 'door', 'filler', 'open', 'dishwasher', 'hood', 'micro', 'spice', 'ep'];
 function normSegments(list) {
   if (!Array.isArray(list)) return [];
   return list.map(g => {
@@ -909,6 +909,8 @@ function normSegments(list) {
       read: Boolean(g && g.read)
     };
     if (g && g.under === 'drawer' && (out.t === 'cook' || out.t === 'micro')) out.under = 'drawer';
+    const h = toMm(g && g.h);
+    if (h >= 50 && h <= 1500) out.h = h;
     return out;
   }).filter(g => g.w > 0);
 }

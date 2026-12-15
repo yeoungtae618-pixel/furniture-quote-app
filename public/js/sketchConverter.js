@@ -917,11 +917,11 @@
   }
 
   // 값 출처 표시: 사진에서 읽음 / AI가 짐작 / 사진에 없어 기본값 / 직접 입력
-  const SEG_NAMES = { corner: '코너', sink: '개수대', cook: '가스대', drawer: '서랍', door: '수납', filler: '마감', open: '빈칸', dishwasher: '식세기', hood: '후드', micro: '전자레인지', spice: '양념장' };
+  const SEG_NAMES = { corner: '코너', sink: '개수대', cook: '가스대', drawer: '서랍', door: '수납', filler: '마감', open: '빈칸', dishwasher: '식세기', hood: '후드', micro: '전자레인지', spice: '양념장', ep: 'EP' };
   const SEG_ALIAS = [
     [/후드/, 'hood'],
     [/코너|꺾/, 'corner'], [/개수|싱크|씽크|볼/, 'sink'], [/전자|오븐/, 'micro'], [/가스|가열|인덕션|쿡|화구|하이라이트/, 'cook'], [/양념/, 'spice'], [/서랍/, 'drawer'],
-    [/마감|휠라|필러|filler/i, 'filler'], [/빈|오픈|open/i, 'open'], [/식세|식기/, 'dishwasher'], [/수납|도어|문|장/, 'door']
+    [/EP|이피/i, 'ep'], [/마감|휠라|필러|filler/i, 'filler'], [/빈|오픈|open/i, 'open'], [/식세|식기/, 'dishwasher'], [/수납|도어|문|장/, 'door']
   ];
   const segText = segs => (segs || []).map(g => `${SEG_NAMES[g.t] || g.t}${g.under === 'drawer' ? '(밑 서랍)' : ''} ${g.w}`).join(', ');
   function parseSegText(text) {
@@ -935,8 +935,8 @@
   }
 
   // 칸 치수표: 정면·꺾인 쪽, 하부·상부. 이 표 숫자대로 2D·3D를 그린다
-  const LOWER_TYPES = { corner: '코너', sink: '개수대', cook: '가스대', drawer: '서랍', door: '수납(문)', micro: '전자레인지', spice: '양념장', dishwasher: '식세기', filler: '마감', open: '빈칸' };
-  const UPPER_TYPES = { door: '상부장(문)', hood: '후드', corner: '코너', filler: '마감', open: '빈칸(없음)' };
+  const LOWER_TYPES = { corner: '코너', sink: '개수대', cook: '가스대', drawer: '서랍', door: '수납(문)', micro: '전자레인지', spice: '양념장', dishwasher: '식세기', filler: '마감', ep: 'EP 마감판', open: '빈칸' };
+  const UPPER_TYPES = { door: '상부장(문)', hood: '후드', corner: '코너', filler: '마감', ep: 'EP 마감판', open: '빈칸(없음)' };
   function segSections(item) {
     const out = [{ key: 'segments', title: '정면 하부장', dir: '왼쪽부터', target: item.w, types: LOWER_TYPES }];
     if (item.hasUpper !== false) out.push({ key: 'upperSegments', title: '정면 상부장', dir: '왼쪽부터', target: item.w, types: UPPER_TYPES });
@@ -946,8 +946,27 @@
     }
     return out;
   }
-  function segTables(item, options, tag) {
-    return `<div class="seg-tables"><div class="seg-tables-title">칸 치수표 <span>여기 숫자대로 2D·3D가 그려져요. 틀린 칸은 바로 고치세요.</span></div>${segSections(item).map(sec => {
+  // 높이 합계: 하부 + 벽면 + 상부 + 몰딩 = 천장
+  function heightSum(item) {
+    const ceil = Number(item.ceilH) || Number(currentSketch && currentSketch.room && currentSketch.room.ceilingHeight) || 0;
+    if (item.hasUpper === false) return { ceil, sum: Number(item.h) || 0, ok: true };
+    const sum = (Number(item.h) || 0) + (Number(item.midH) || 650) + (Number(item.upperH) || 700) + (Number(item.moldH) || 0);
+    return { ceil, sum, ok: !item.moldH || !ceil || Math.abs(sum - ceil) <= 5 };
+  }
+  function segTables(item, options, tag, num) {
+    const hs = heightSum(item);
+    const roomCeil = currentSketch && currentSketch.room ? currentSketch.room.ceilingHeight : '';
+    const heights = `<div class="seg-sec seg-heights">
+        <div class="seg-sec-head">높이·마감 <span>빈칸이면 기본값</span>
+          ${item.hasUpper === false ? '' : `<b class="${hs.ok ? 'seg-ok' : 'seg-bad'}">하부 ${hs.sum ? `${(Number(item.h) || 0).toLocaleString()} + 벽면 ${(Number(item.midH) || 650).toLocaleString()} + 상부 ${(Number(item.upperH) || 700).toLocaleString()}${item.moldH ? ' + 몰딩 ' + Number(item.moldH).toLocaleString() : ''} = ${hs.sum.toLocaleString()}` : ''}${hs.ceil ? ` / 천장 ${hs.ceil.toLocaleString()}` : ''}</b>`}
+        </div>
+        <div class="seg-heights-grid">
+          <label>천장 높이<input type="number" data-k="ceilH" class="form-control" value="${esc(item.ceilH || '')}" placeholder="${esc(roomCeil)}" step="10"></label>
+          ${item.hasUpper === false ? '' : `${num('벽면 높이', 'midH', item.midH || 650, item)}${num('상부 높이', 'upperH', item.upperH || 700, item)}${num('상부 깊이', 'upperD', item.upperD || 350, item)}${num('몰딩 높이', 'moldH', item.moldH, item)}`}
+          ${num('뒷선반 깊이', 'backShelf', item.backShelf, item)}
+        </div>
+      </div>`;
+    return `<div class="seg-tables"><div class="seg-tables-title">칸 치수표 <span>여기 숫자대로 2D·3D가 그려져요. 틀린 칸은 바로 고치세요.</span></div>${heights}${segSections(item).map(sec => {
       const list = item[sec.key] || [];
       const sum = list.reduce((a, g) => a + (Number(g.w) || 0), 0);
       const target = Number(sec.target) || 0;
@@ -959,7 +978,7 @@
           <span class="seg-no">${i + 1}</span>
           <select data-f="t" class="form-control">${options(sec.types, sec.types[g.t] ? g.t : Object.keys(sec.types)[0])}</select>
           <input type="number" data-f="w" class="form-control" value="${esc(g.w)}" step="10" aria-label="폭">
-          ${g.t === 'cook' || g.t === 'micro' ? `<label class="seg-under"><input type="checkbox" data-f="under"${g.under === 'drawer' ? ' checked' : ''}>밑 서랍</label>` : '<span></span>'}
+          ${/pper/.test(sec.key) ? `<input type="number" data-f="h" class="form-control" value="${esc(g.h || '')}" placeholder="높이" step="10" title="이 칸만 높이가 다르면 (예: 후드 박스 180). 빈칸이면 상부 높이 그대로" aria-label="칸 높이">` : g.t === 'cook' || g.t === 'micro' ? `<label class="seg-under"><input type="checkbox" data-f="under"${g.under === 'drawer' ? ' checked' : ''}>밑 서랍</label>` : '<span></span>'}
           <button type="button" class="btn-outline btn-sm" data-a="up" title="앞으로">↑</button>
           <button type="button" class="btn-outline btn-sm" data-a="down" title="뒤로">↓</button>
           <button type="button" class="btn-outline btn-sm" data-a="del" title="삭제">✕</button>
@@ -985,6 +1004,7 @@
             const g = list[i];
             if (el.dataset.f === 't') { g.t = el.value; if (g.t !== 'cook' && g.t !== 'micro') delete g.under; }
             else if (el.dataset.f === 'w') g.w = Math.max(0, parseInt(el.value, 10) || 0);
+            else if (el.dataset.f === 'h') { const h = parseInt(el.value, 10); if (h > 0) g.h = h; else delete g.h; }
             else if (el.dataset.f === 'under') { if (el.checked) g.under = 'drawer'; else delete g.under; }
             g.read = false;
             touch();
@@ -1127,15 +1147,14 @@
           ${num('가로', 'w', item.w, item)}${num('깊이', 'd', item.d, item)}${num('높이', 'h', item.h, item)}
           <label>형태<select data-k="layout" class="form-control">${options({ I: '일자', L: 'ㄱ자(왼쪽)', R: 'ㄱ자(오른쪽)', U: 'ㄷ자' }, item.layout || 'I')}</select></label>
           ${num('꺾인 길이', 'sideLength', item.sideLength || 0, item)}
-          ${item.category === 'sink' ? `<label class="src-field${item.src && item.src.hasUpper ? ' src-' + item.src.hasUpper : ''}">상부장${tag(item, 'hasUpper')}<select data-k="hasUpper" class="form-control">${options({ 1: '있음', 0: '없음' }, item.hasUpper === false ? 0 : 1)}</select></label>${num('상부 높이', 'upperH', item.upperH || 700, item)}${num('상부 깊이', 'upperD', item.upperD || 350, item)}${num('벽면 높이', 'midH', item.midH || 650, item)}
+          ${item.category === 'sink' ? `<label class="src-field${item.src && item.src.hasUpper ? ' src-' + item.src.hasUpper : ''}">상부장${tag(item, 'hasUpper')}<select data-k="hasUpper" class="form-control">${options({ 1: '있음', 0: '없음' }, item.hasUpper === false ? 0 : 1)}</select></label>
           ${(item.segments || []).length ? '' : `${num('개수대 중심', 'sinkPos', item.sinkPos, item)}${num('개수대 폭', 'sinkW', item.sinkW, item)}${num('가열대 중심', 'cookPos', item.cookPos, item)}${num('가열대 폭', 'cookW', item.cookW, item)}`}
-          ${num('몰딩 높이', 'moldH', item.moldH, item)}${num('뒷선반 깊이', 'backShelf', item.backShelf, item)}
           <label class="src-field${item.src && item.src.hoodType ? ' src-' + item.src.hoodType : ''}">후드${tag(item, 'hoodType')}<select data-k="hoodType" class="form-control">${options({ '': '모름', hidden: '상부장 안 (히든)', chimney: '침니 (벽걸이)' }, item.hoodType || '')}</select></label>
           <label class="src-field${item.src && item.src.cooktopType ? ' src-' + item.src.cooktopType : ''}">가열대 종류${tag(item, 'cooktopType')}<select data-k="cooktopType" class="form-control">${options({ '': '모름', gas: '가스레인지', induction: '인덕션' }, item.cooktopType || '')}</select></label>` : ''}
           ${num('왼쪽에서', 'x', item.x, item)}${num('위에서', 'y', item.y, item)}
           <label class="src-field${item.src && item.src.rot ? ' src-' + item.src.rot : ''}">벽면${tag(item, 'rot')}<select data-k="rot" class="form-control">${options({ 0: '위쪽 벽', 90: '왼쪽 벽', 180: '아래쪽 벽', 270: '오른쪽 벽' }, item.rot || 0)}</select></label>
         </div>
-        ${item.category === 'sink' ? segTables(item, options, tag) : ''}
+        ${item.category === 'sink' ? segTables(item, options, tag, num) : ''}
         <input type="text" data-k="notes" class="form-control" value="${esc(item.notes)}" placeholder="메모" aria-label="메모">
         ${item.uncertain ? '<button type="button" class="btn-outline btn-sm btn-checked">치수 확인 완료</button>' : ''}`;
       row.querySelectorAll('[data-k]').forEach(el => {
@@ -1143,7 +1162,7 @@
           const key = el.dataset.k;
           if (key === 'hasUpper') item.hasUpper = el.value === '1';
           else if (['w', 'd', 'h', 'sideLength', 'rot', 'upperH', 'upperD', 'midH'].includes(key)) item[key] = Math.max(0, parseInt(el.value, 10) || 0);
-          else if (['x', 'y', 'sinkPos', 'sinkW', 'cookPos', 'cookW', 'moldH', 'backShelf'].includes(key)) item[key] = el.value === '' ? null : Math.max(0, parseInt(el.value, 10) || 0);
+          else if (['x', 'y', 'sinkPos', 'sinkW', 'cookPos', 'cookW', 'moldH', 'backShelf', 'ceilH'].includes(key)) item[key] = el.value === '' ? null : Math.max(0, parseInt(el.value, 10) || 0);
           else if (key === 'cooktopType') item[key] = el.value || null;
           else if (key === 'segments') item.segments = parseSegText(el.value);
           else if (key === 'upperSegments') item.upperSegments = parseSegText(el.value).map(g => (g.t === 'door' || g.t === 'hood' || g.t === 'open' || g.t === 'filler' || g.t === 'corner') ? g : { ...g, t: 'door' });
@@ -1151,10 +1170,14 @@
           else if (key === 'wingUpperSegments') item.wingUpperSegments = parseSegText(el.value).map(g => (g.t === 'door' || g.t === 'hood' || g.t === 'open' || g.t === 'filler' || g.t === 'corner') ? g : { ...g, t: 'door' });
           else if (key === 'hoodType') item.hoodType = el.value || null;
           else item[key] = el.value;
-          if (item.src && item.src[key] !== undefined) {
-            item.src[key] = 'user';
-            renderItemsTable();
+          // 천장·몰딩을 넣으면 벽면 높이는 직접 넣지 않은 경우 자동으로 맞춤 (천장 - 하부 - 상부 - 몰딩)
+          if (['ceilH', 'moldH', 'upperH', 'h'].includes(key) && item.category === 'sink' && item.hasUpper !== false && item.moldH && !(item.src && (item.src.midH === 'user' || item.src.midH === 'read'))) {
+            const ceil = Number(item.ceilH) || Number(currentSketch.room.ceilingHeight) || 0;
+            const mid = ceil - (Number(item.h) || 0) - (Number(item.upperH) || 700) - Number(item.moldH);
+            if (mid >= 300 && mid <= 1200) item.midH = mid;
           }
+          if (item.src && item.src[key] !== undefined) item.src[key] = 'user';
+          if ((item.src && item.src[key] !== undefined) || ['ceilH', 'moldH', 'upperH', 'midH', 'h', 'hasUpper'].includes(key)) renderItemsTable();
           renderOverlayPins();
           drawPlans();
         };
@@ -1354,7 +1377,7 @@
     const sum = segs.reduce((a, g) => a + g.w, 0);
     const L = Number(sideLength) || sum;
     if (Math.abs(sum - L) > L * 0.1) return null;
-    return segs.map(g => ({ t: g.t, w: g.w, ...(g.under ? { under: g.under } : {}) }));
+    return segs.map(g => ({ t: g.t, w: g.w, ...(g.under ? { under: g.under } : {}), ...(g.h ? { h: g.h } : {}) }));
   }
 
   // 칸 목록이 없을 때: 개수대·가열대 위치로 3칸 순서 정하기
@@ -1455,7 +1478,7 @@
             sideLength: it.sideLength || 1800,
             wingHasUpper: old ? base.wingHasUpper : false,
             totalWidth: it.w,
-            ceilingHeight: isSink || ['drawers', 'island'].includes(category) ? room.ceilingHeight : it.h,
+            ceilingHeight: isSink || ['drawers', 'island'].includes(category) ? (Number(it.ceilH) || room.ceilingHeight) : it.h,
             lowerHeight: it.h,
             lowerDepth: it.d,
             wardrobeDepth: it.d,
@@ -1476,7 +1499,7 @@
             moldHeight: isSink && it.moldH ? it.moldH : null,
             backShelf: isSink && it.backShelf ? it.backShelf : null,
             wingDepth: segs && effLayout === 'L' && segs[0].t === 'corner' ? segs[0].w : (segs && effLayout === 'R' && segs[segs.length - 1].t === 'corner' ? segs[segs.length - 1].w : null),
-            upperSegments: isSink && (it.upperSegments || []).length ? it.upperSegments.map(g => ({ t: g.t, w: g.w })) : null,
+            upperSegments: isSink && (it.upperSegments || []).length ? it.upperSegments.map(g => ({ t: g.t, w: g.w, ...(g.h ? { h: g.h } : {}) })) : null,
             ...(isSink && it.hoodType ? { hoodType: it.hoodType } : {}),
             bayOrder: bayOrder,
             ...(isSink && it.cooktopType ? { cooktopType: it.cooktopType === 'gas' ? 'gas_3' : (base.cooktopType === 'gas_3' ? 'black_ind' : base.cooktopType) } : {}),
@@ -1835,6 +1858,8 @@
       .seg-under { font-size:11px; display:flex; align-items:center; gap:2px; white-space:nowrap; }
       .seg-under input { width:auto; }
       .seg-add { align-self:flex-start; }
+      .seg-heights-grid { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:6px; }
+      .seg-heights-grid label { font-size:11px; color:var(--text-secondary); min-width:0; }
       .sketch-item-row .form-control { width:100%; min-width:0; font-size:12px; padding:6px; box-sizing:border-box; }
       .sketch-empty { text-align:center; padding:24px; color:var(--text-tertiary); }
       .src-tag { display:inline-block; margin-left:4px; padding:0 5px; border-radius:4px; font-size:10px; font-weight:700; line-height:16px; vertical-align:middle; }
