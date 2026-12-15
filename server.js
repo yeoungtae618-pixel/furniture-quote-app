@@ -140,7 +140,7 @@ app.use('/api', (req, res, next) => {
   if (!role || role === 'admin') return next();
   const p = req.path;
   const ownerOnly = (req.method !== 'GET' && (p === '/settings' || p.startsWith('/doors') || p === '/sms/config' || p === '/sketch/ai-config'))
-    || p.startsWith('/roles') || p.startsWith('/ledger')
+    || p.startsWith('/roles') || p.startsWith('/partner') || p.startsWith('/ledger')
     || (req.method === 'DELETE' && /^\/quotes\//.test(p));
   if (ownerOnly) return res.status(403).json({ success: false, message: '대표만 할 수 있습니다.' });
   next();
@@ -298,16 +298,16 @@ readJson(LEDGER_FILE, []);
 
 // 기본 고정 단가표 및 회사 설정 초기값
 const DEFAULT_SETTINGS = {
-  companyName: '피앙세가구',
+  companyName: 'Woodpecker',
   companyOwner: '대표 홍길동',
   companyBizNo: '123-45-67890',
   companyAddress: '경기도 남양주시 가구공단로 123',
   companyPhone: '010-0000-0000',
   bankName: '국민은행',
   bankAccount: '123402-04-567890',
-  bankHolder: '피앙세가구',
-  sealTextTop: '피앙세',
-  sealTextBot: '가구인',
+  bankHolder: '',
+  sealTextTop: '우드',
+  sealTextBot: '팩커',
   
   // 고정 단가 및 제작 기준
   woodBodyName: '친환경 E0 자작합판 18T 원목 몸통',
@@ -366,7 +366,7 @@ function getLocalIpAddress() {
 
 // AI 키는 어떤 응답에도 포함하지 않음
 function publicSettings(settings) {
-  const { aiApiKey, smsApiKey, smsApiSecret, rolePass, ...rest } = settings;
+  const { aiApiKey, smsApiKey, smsApiSecret, rolePass, partnerInfo, companyBackup, ...rest } = settings;
   return rest;
 }
 
@@ -413,7 +413,7 @@ app.get('/api/settings', (req, res) => {
 
 app.post('/api/settings', (req, res) => {
   const current = readJson(SETTINGS_FILE, DEFAULT_SETTINGS);
-  const { aiApiKey, smsApiKey, smsApiSecret, smsSender, rolePass, ...changes } = req.body;
+  const { aiApiKey, smsApiKey, smsApiSecret, smsSender, rolePass, partnerInfo, companyBackup, ...changes } = req.body;
   const updated = { ...current, ...changes };
   writeJson(SETTINGS_FILE, updated);
   res.json({ success: true, settings: publicSettings(updated) });
@@ -422,6 +422,23 @@ app.post('/api/settings', (req, res) => {
 // 로그인한 역할 (화면을 W·F로 나누는 데 씀)
 app.get('/api/me', (req, res) => {
   res.json({ success: true, role: sessionRole(req) });
+});
+
+// F 업체(제작사) 정보: 대표만 보고 고침. 고객 화면·계약서·문자·W/F 화면 어디에도 나가지 않음
+const PARTNER_KEYS = ['name', 'owner', 'bizNo', 'address', 'phone', 'bankName', 'bankAccount', 'bankHolder', 'memo'];
+app.get('/api/partner', (req, res) => {
+  const st = readJson(SETTINGS_FILE, DEFAULT_SETTINGS);
+  res.json({ success: true, partner: st.partnerInfo || {}, backup: st.companyBackup || null });
+});
+
+app.post('/api/partner', (req, res) => {
+  const b = req.body || {};
+  const st = readJson(SETTINGS_FILE, DEFAULT_SETTINGS);
+  const next = {};
+  PARTNER_KEYS.forEach(k => { next[k] = String(b[k] == null ? '' : b[k]).trim().slice(0, k === 'memo' ? 2000 : 200); });
+  st.partnerInfo = next;
+  writeJson(SETTINGS_FILE, st);
+  res.json({ success: true, partner: next });
 });
 
 // W·F 업체 비밀번호 (대표만)
@@ -1901,6 +1918,21 @@ function startKeepAwake() {
 
 function migrateSettings() {
   const st = readJson(SETTINGS_FILE, DEFAULT_SETTINGS);
+  // 겉으로 보이는 업체는 Woodpecker만: 피앙세가 들어간 화면 표시값을 바꾸고, 예전 값은 대표만 보는 곳에 보관
+  const SHOWN = ['companyName', 'companyOwner', 'bankHolder', 'sealTextTop', 'sealTextBot'];
+  if (!st.brandWoodpecker) {
+    const hit = SHOWN.some(k => /피앙세/.test(String(st[k] || '')));
+    if (hit) {
+      st.companyBackup = {};
+      SHOWN.forEach(k => { if (st[k] !== undefined) st.companyBackup[k] = st[k]; });
+      if (/피앙세/.test(String(st.companyName || ''))) st.companyName = 'Woodpecker';
+      if (/피앙세/.test(String(st.companyOwner || ''))) st.companyOwner = '';
+      if (/피앙세/.test(String(st.bankHolder || ''))) st.bankHolder = '';
+      if (/피앙세/.test(String(st.sealTextTop || '') + String(st.sealTextBot || ''))) { st.sealTextTop = '우드'; st.sealTextBot = '팩커'; }
+    }
+    st.brandWoodpecker = true;
+    writeJson(SETTINGS_FILE, st);
+  }
   if (!st.depositSet50) {
     if (Number(st.depositPercent) === 10 || st.depositPercent === undefined) st.depositPercent = 50;
     st.depositSet50 = true;

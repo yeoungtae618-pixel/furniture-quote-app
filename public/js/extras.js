@@ -145,7 +145,7 @@
     document.getElementById('btn-test-sms').onclick = async () => {
       const to = val('sms-test-to');
       if (!to || !confirm(to + ' 번호로 시험 문자를 보낼까요?')) return;
-      const data = await window.woodpeckerApp.sendSms(to, `[${window.woodpeckerApp.getSettings().companyName || '피앙세가구'}] 시험 문자입니다.`);
+      const data = await window.woodpeckerApp.sendSms(to, `[${window.woodpeckerApp.getSettings().companyName || 'Woodpecker'}] 시험 문자입니다.`);
       alert(data.success ? '발송이 접수되었습니다.' : data.message);
     };
   }
@@ -185,8 +185,38 @@
     }));
   }
 
+  // F 업체(제작사) 비공개 정보 (대표만)
+  async function loadPartner() {
+    if (window.WP_ROLE && window.WP_ROLE !== 'admin') return;
+    try {
+      const r = await api('/api/partner');
+      document.querySelectorAll('[data-partner]').forEach(el => { el.value = r.partner[el.dataset.partner] || ''; });
+      const bk = document.getElementById('partner-backup');
+      if (bk) {
+        const b = r.backup;
+        const names = { companyName: '상호', companyOwner: '대표자', bankHolder: '예금주', sealTextTop: '직인 윗줄', sealTextBot: '직인 아랫줄' };
+        bk.textContent = b ? '예전에 화면에 보이던 값 (Woodpecker로 바꾸며 보관): ' + Object.keys(b).map(k => `${names[k] || k} ${b[k]}`).join(' · ') : '';
+      }
+    } catch (err) { console.error(err); }
+  }
+
+  function bindPartner() {
+    const btn = document.getElementById('btn-save-partner');
+    if (!btn) return;
+    btn.onclick = async () => {
+      const body = {};
+      document.querySelectorAll('[data-partner]').forEach(el => { body[el.dataset.partner] = el.value; });
+      try {
+        await api('/api/partner', 'POST', body);
+        toast('F 업체 정보를 저장했습니다. (대표만 보임)');
+      } catch (err) { alert(err.message); }
+    };
+  }
+
   document.addEventListener('DOMContentLoaded', () => {
     bindSms();
+    bindPartner();
+    document.addEventListener('click', e => { if (e.target.closest && e.target.closest('[data-nav="company"]')) loadPartner(); });
     bindRoles();
     document.addEventListener('click', e => { if (e.target.closest && e.target.closest('[data-nav="company"]')) loadRoles(); });
     document.addEventListener('click', e => { if (e.target.closest && e.target.closest('[data-nav="company"]')) loadSmsConfig(); });
