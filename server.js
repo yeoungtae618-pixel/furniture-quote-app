@@ -1112,6 +1112,86 @@ function normalizeSketchAnalysis(parsed) {
   };
 }
 
+// ── 판독 결과 자동 점검 ──────────────────────────────────────────
+// 사람이 스케치를 보고 맞춰 보는 규칙을 프로그램으로: 칸 합계 = 길이, 코너 방향, 후드는 가스 위, 높이 합 = 천장
+const SEG_LIST_NAMES = { segments: '정면 하부장', upperSegments: '정면 상부장', wingSegments: '꺾인 쪽 하부장', wingUpperSegments: '꺾인 쪽 상부장' };
+function segRanges(list) {
+  let x = 0;
+  return (list || []).map(g => { const r = { t: g.t, a: x, b: x + g.w }; x += g.w; return r; });
+}
+function checkSketchItem(it, ceilH) {
+  const out = [];
+  if (it.category !== 'sink') return out;
+  const bent = it.layout === 'L' || it.layout === 'R';
+  const lists = [['segments', it.w], ['upperSegments', it.w]];
+  if (bent || it.layout === 'U') lists.push(['wingSegments', it.sideLength], ['wingUpperSegments', it.sideLength]);
+  lists.forEach(([key, target]) => {
+    const list = it[key] || [];
+    if (!list.length || !target) return;
+    if (/pper/.test(key) && it.hasUpper === false) return;
+    const sum = segSum(list);
+    if (Math.abs(sum - target) > 5) {
+      out.push({ key, kind: 'sum', diff: sum - target, msg: `${SEG_LIST_NAMES[key]} 칸 합계가 ${sum.toLocaleString()}인데 길이는 ${Number(target).toLocaleString()}입니다 (${sum > target ? '+' : ''}${(sum - target).toLocaleString()})` });
+    }
+  });
+  // 코너 위치 = ㄱ자 방향
+  const segs = it.segments || [];
+  if (bent && segs.length) {
+    const cornerFirst = segs[0].t === 'corner';
+    const cornerLast = segs[segs.length - 1].t === 'corner';
+    if (!cornerFirst && !cornerLast) out.push({ key: 'segments', kind: 'corner', msg: `ㄱ자인데 정면 하부장 양 끝에 코너 칸이 없습니다 (${it.layout === 'L' ? '왼쪽' : '오른쪽'} 끝이 코너여야 함)` });
+  }
+  if (it.layout === 'I' && ((it.wingSegments || []).length || segs.some(g => g.t === 'corner'))) {
+    out.push({ key: 'layout', kind: 'corner', msg: '일자로 읽었는데 코너 칸이나 꺾인 쪽 칸이 있습니다 (ㄱ자인지 확인)' });
+  }
+  // 후드는 가스(가열대) 위에
+  const sides = [['segments', 'upperSegments', '정면'], ['wingSegments', 'wingUpperSegments', '꺾인 쪽']];
+  const cookSide = sides.find(([lo]) => (it[lo] || []).some(g => g.t === 'cook'));
+  const hoodSide = sides.find(([, up]) => (it[up] || []).some(g => g.t === 'hood'));
+  if (cookSide && hoodSide && cookSide !== hoodSide) {
+    out.push({ key: hoodSide[1], kind: 'hood', msg: `가스는 ${cookSide[2]}에 있는데 후드는 ${hoodSide[2]} 상부장에 있습니다` });
+  } else if (cookSide && hoodSide) {
+    const c = segRanges(it[cookSide[0]]).find(r => r.t === 'cook');
+    const h = segRanges(it[hoodSide[1]]).find(r => r.t === 'hood');
+    if (c && h && (h.b <= c.a || h.a >= c.b)) {
+      out.push({ key: hoodSide[1], kind: 'hood', msg: `후드(${Math.round(h.a)}~${Math.round(h.b)})가 가스 칸(${Math.round(c.a)}~${Math.round(c.b)}) 위에 있지 않습니다` });
+    }
+  }
+  // 높이 합 = 천장 (몰딩이 적혀 있을 때)
+  if (it.hasUpper && it.moldH && ceilH) {
+    const sum = (it.h || 0) + (it.midH || 0) + (it.upperH || 0) + it.moldH;
+    if (Math.abs(sum - ceilH) > 10) out.push({ key: 'heights', kind: 'height', msg: `높이 합(하부 ${it.h} + 벽면 ${it.midH} + 상부 ${it.upperH} + 몰딩 ${it.moldH} = ${sum})이 천장 ${ceilH}와 다릅니다` });
+  }
+  return out;
+}
+function checkSketch(analysis) {
+  const ceilH = analysis && analysis.room ? analysis.room.ceilingHeight : 0;
+  return (analysis && analysis.items || []).flatMap(it => checkSketchItem(it, ceilH).map(p => ({ ...p, item: it })));
+}
+// 다시 물어봐도 합계가 안 맞으면: 고쳐도 되는 칸 하나만 맞춘다 (사진에서 읽지 못한 칸 1개, 없으면 빈칸)
+function autoFixSketch(analysis) {
+  const ceilH = analysis.room ? analysis.room.ceilingHeight : 0;
+  (analysis.items || []).forEach(it => {
+    const fixed = [];
+    checkSketchItem(it, ceilH).filter(p => p.kind === 'sum').forEach(p => {
+      const list = it[p.key];
+      const unread = list.filter(g => !g.read && g.t !== 'corner');
+      const cand = unread.length === 1 ? unread[0] : (list.filter(g => g.t === 'open').length === 1 ? list.find(g => g.t === 'open') : null);
+      if (!cand || cand.w - p.diff < 10) return;
+      const old = cand.w;
+      cand.w = old - p.diff;
+      cand.read = false;
+      cand.fixed = old;
+      fixed.push(`${SEG_LIST_NAMES[p.key]} ${list.indexOf(cand) + 1}번 칸 ${old.toLocaleString()} → ${cand.w.toLocaleString()} (합계 맞춤)`);
+    });
+    if (fixed.length && it.notes) it.notes = it.notes.split(' / ').filter(t => !/칸 합계 \d+mm가/.test(t)).join(' / ');
+    const problems = checkSketchItem(it, ceilH).map(p => ({ key: p.key, kind: p.kind, msg: p.msg }));
+    it.check = { problems, fixed, retried: Boolean(analysis.retried) };
+    if (problems.length || fixed.length) it.uncertain = true;
+  });
+  return analysis;
+}
+
 // 싱크대 정면에서 볼 때 왼쪽 끝으로부터의 거리(mm). 평면 좌표가 없으면 사진 속 위치 비율로 짐작
 function posAlongRun(main, part, partRaw) {
   const has = o => Number.isFinite(o.x) && Number.isFinite(o.y);
@@ -1228,7 +1308,7 @@ app.get('/api/sketch/direct-config', (req, res) => {
 // 기기에서 직접 받은 AI 결과를 서버와 같은 형식으로 정리
 app.post('/api/sketch/normalize', (req, res) => {
   try {
-    res.json({ success: true, provider: 'gemini', analysis: normalizeSketchAnalysis(req.body && req.body.parsed) });
+    res.json({ success: true, provider: 'gemini', analysis: autoFixSketch(normalizeSketchAnalysis(req.body && req.body.parsed)) });
   } catch (err) {
     res.status(400).json({ success: false, message: 'AI 결과 정리 실패: ' + err.message });
   }
@@ -1236,6 +1316,7 @@ app.post('/api/sketch/normalize', (req, res) => {
 
 app.post('/api/sketch/analyze', async (req, res) => {
   try {
+    const startedAt = Date.now();
     const { imageBase64, mimeType, apiKey: reqApiKey, provider: reqProvider } = req.body;
     if (!imageBase64) {
       return res.status(400).json({ success: false, message: '분석할 스케치 이미지 데이터가 없습니다.' });
@@ -1365,11 +1446,46 @@ app.post('/api/sketch/analyze', async (req, res) => {
       if (!parsed) throw lastErr || new Error('Gemini Vision 분석 실패');
     }
 
+    let analysis = normalizeSketchAnalysis(parsed);
+    // 점검 규칙에 걸리면: 틀린 내용을 적어서 같은 모델에 한 번만 다시 묻는다 (하루 한도 때문에 1회)
+    const problems = checkSketch(analysis);
+    let retryNote = '';
+    const retryMs = Math.min(70000, 185000 - (Date.now() - startedAt));
+    if (problems.length && cfg.provider === 'gemini' && usedModel && req.body.retry !== false && retryMs > 15000) {
+      try {
+        const fixText = `아래는 이 사진을 방금 판독한 결과입니다. 점검해 보니 다음이 맞지 않습니다:\n${problems.map(p => '- ' + p.msg).join('\n')}\n\n사진을 다시 자세히 보고 칸 치수를 하나씩 다시 읽어서 위 문제를 고친 전체 결과를 처음과 같은 JSON 형식으로 다시 주세요. 사진에 적힌 숫자를 우선하고, 숫자를 지어내지 마세요. 사진에 적힌 숫자가 정말 합계와 다르면 적힌 그대로 두세요.\n\n이전 결과:\n${JSON.stringify(parsed).slice(0, 12000)}`;
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${usedModel}:generateContent?key=${encodeURIComponent(cfg.apiKey)}`;
+        const gemRes = await fetch(url, {
+          method: 'POST',
+          signal: AbortSignal.timeout(retryMs),
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: promptText }, { inline_data: { mime_type: detectedMime, data: cleanBase64 } }, { text: fixText }] }],
+            generationConfig: { temperature: 0.1, responseMimeType: 'application/json' }
+          })
+        });
+        const gemJson = await gemRes.json();
+        if (!gemRes.ok) throw new Error(gemJson.error?.message || `Gemini API 오류 (${gemRes.status})`);
+        const rawText = (gemJson.candidates?.[0]?.content?.parts || []).filter(p => p.text && !p.thought).map(p => p.text).join('').trim();
+        const again = normalizeSketchAnalysis(extractJson(rawText));
+        const left = checkSketch(again);
+        if (again.items.length && left.length < problems.length) {
+          analysis = again;
+          retryNote = `점검에서 ${problems.length}건이 맞지 않아 AI에 다시 물어 ${problems.length - left.length}건을 고침`;
+        } else retryNote = `점검에서 ${problems.length}건이 맞지 않아 다시 물었지만 나아지지 않아 처음 결과를 씀`;
+      } catch (e) {
+        retryNote = `다시 묻기 실패 (${e.message.slice(0, 80)})`;
+      }
+      analysis.retried = true;
+    }
+    autoFixSketch(analysis);
+    if (retryNote) analysis.merged = [...(analysis.merged || []), retryNote];
+
     res.json({
       success: true,
       provider: cfg.provider,
       model: usedModel,
-      analysis: normalizeSketchAnalysis(parsed)
+      analysis
     });
   } catch (err) {
     console.error('Sketch AI analyze error:', err);

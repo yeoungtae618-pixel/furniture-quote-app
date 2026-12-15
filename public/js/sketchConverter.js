@@ -759,7 +759,9 @@
         return;
       }
       readStep(job, 4);
-      const text = `품목 ${count}개` + (doubt ? `, 확인 필요 ${doubt}개` : '') + (data.model ? ` · AI: ${data.model}` : '');
+      const probN = currentSketch.items.reduce((a, it) => a + checkItem(it).length, 0);
+      const fixN = currentSketch.items.reduce((a, it) => a + (it.check && it.check.fixed ? it.check.fixed.length : 0), 0);
+      const text = `품목 ${count}개` + (doubt ? `, 확인 필요 ${doubt}개` : '') + (probN ? `, 자동 점검 안 맞음 ${probN}곳` : ', 자동 점검 통과') + (fixN ? `, 자동 맞춤 ${fixN}칸` : '') + (data.model ? ` · AI: ${data.model}` : '');
       job.box.querySelector('.read-card').classList.add('finished');
       job.box.querySelector('.read-bar').classList.remove('waiting');
       job.box.querySelector('.read-bar').firstElementChild.style.width = '100%';
@@ -946,6 +948,43 @@
     }
     return out;
   }
+  // 자동 점검 (서버 checkSketchItem과 같은 규칙): 칸 합계 = 길이, 코너 방향, 후드는 가스 위, 높이 합 = 천장
+  const SEG_LIST_NAMES = { segments: '정면 하부장', upperSegments: '정면 상부장', wingSegments: '꺾인 쪽 하부장', wingUpperSegments: '꺾인 쪽 상부장' };
+  function checkItem(it) {
+    const out = [];
+    if (it.category !== 'sink') return out;
+    const ssum = l => (l || []).reduce((a, g) => a + (Number(g.w) || 0), 0);
+    const ranges = l => { let x = 0; return (l || []).map(g => { const r = { t: g.t, a: x, b: x + (Number(g.w) || 0) }; x = r.b; return r; }); };
+    const bent = it.layout === 'L' || it.layout === 'R';
+    const lists = [['segments', it.w], ['upperSegments', it.w]];
+    if (it.layout && it.layout !== 'I') lists.push(['wingSegments', it.sideLength], ['wingUpperSegments', it.sideLength]);
+    lists.forEach(([key, target]) => {
+      const list = it[key] || [];
+      if (!list.length || !target || (/pper/.test(key) && it.hasUpper === false)) return;
+      const sum = ssum(list);
+      if (Math.abs(sum - target) > 5) out.push(`${SEG_LIST_NAMES[key]} 칸 합계 ${sum.toLocaleString()} ≠ 길이 ${Number(target).toLocaleString()} (${sum > target ? '+' : ''}${(sum - target).toLocaleString()})`);
+    });
+    const segs = it.segments || [];
+    if (bent && segs.length && segs[0].t !== 'corner' && segs[segs.length - 1].t !== 'corner') out.push(`ㄱ자인데 정면 하부장 끝에 코너 칸이 없음 (${it.layout === 'L' ? '왼쪽' : '오른쪽'} 끝)`);
+    if (bent && segs.length && it.layout === 'L' && segs[segs.length - 1].t === 'corner' && segs[0].t !== 'corner') out.push('코너가 오른쪽 끝인데 형태가 ㄱ자(왼쪽)');
+    if (bent && segs.length && it.layout === 'R' && segs[0].t === 'corner' && segs[segs.length - 1].t !== 'corner') out.push('코너가 왼쪽 끝인데 형태가 ㄱ자(오른쪽)');
+    if ((it.layout || 'I') === 'I' && ((it.wingSegments || []).length || segs.some(g => g.t === 'corner'))) out.push('일자인데 코너 칸이 있음 (ㄱ자인지 확인)');
+    const sides = [['segments', 'upperSegments', '정면'], ['wingSegments', 'wingUpperSegments', '꺾인 쪽']];
+    const cookSide = sides.find(([lo]) => (it[lo] || []).some(g => g.t === 'cook'));
+    const hoodSide = it.hasUpper === false ? null : sides.find(([, up]) => (it[up] || []).some(g => g.t === 'hood'));
+    if (cookSide && hoodSide && cookSide !== hoodSide) out.push(`가스는 ${cookSide[2]}, 후드는 ${hoodSide[2]} 상부장에 있음`);
+    else if (cookSide && hoodSide) {
+      const c = ranges(it[cookSide[0]]).find(r => r.t === 'cook');
+      const h = ranges(it[hoodSide[1]]).find(r => r.t === 'hood');
+      if (c && h && (h.b <= c.a || h.a >= c.b)) out.push(`후드(${Math.round(h.a)}~${Math.round(h.b)})가 가스 칸(${Math.round(c.a)}~${Math.round(c.b)}) 위에 있지 않음`);
+    }
+    if (it.hasUpper !== false && it.moldH) {
+      const hs = heightSum(it);
+      if (!hs.ok) out.push(`높이 합 ${hs.sum.toLocaleString()} ≠ 천장 ${hs.ceil.toLocaleString()}`);
+    }
+    return out;
+  }
+
   // 높이 합계: 하부 + 벽면 + 상부 + 몰딩 = 천장
   function heightSum(item) {
     const ceil = Number(item.ceilH) || Number(currentSketch && currentSketch.room && currentSketch.room.ceilingHeight) || 0;
@@ -966,7 +1005,14 @@
           ${num('뒷선반 깊이', 'backShelf', item.backShelf, item)}
         </div>
       </div>`;
-    return `<div class="seg-tables"><div class="seg-tables-title">칸 치수표 <span>여기 숫자대로 2D·3D가 그려져요. 틀린 칸은 바로 고치세요.</span></div>${heights}${segSections(item).map(sec => {
+    const probs = checkItem(item);
+    const fixedNotes = item.check && item.check.fixed ? item.check.fixed : [];
+    const checkBox = `<div class="seg-check ${probs.length ? 'bad' : 'ok'}">
+        <b>${probs.length ? `자동 점검: 맞지 않는 곳 ${probs.length}개` : '자동 점검: 칸 합계·코너·후드·높이 모두 맞음'}</b>${item.check && item.check.retried ? ' <span>(AI에 한 번 다시 물어봄)</span>' : ''}
+        ${probs.length ? `<ul>${probs.map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}
+        ${fixedNotes.length ? `<div class="seg-fixed-note">프로그램이 자동으로 맞춘 칸 (빨간 칸, 사진과 비교해 주세요)<ul>${fixedNotes.map(t => `<li>${esc(t)}</li>`).join('')}</ul></div>` : ''}
+      </div>`;
+    return `<div class="seg-tables"><div class="seg-tables-title">칸 치수표 <span>여기 숫자대로 2D·3D가 그려져요. 틀린 칸은 바로 고치세요.</span></div>${checkBox}${heights}${segSections(item).map(sec => {
       const list = item[sec.key] || [];
       const sum = list.reduce((a, g) => a + (Number(g.w) || 0), 0);
       const target = Number(sec.target) || 0;
@@ -974,8 +1020,8 @@
       const status = !list.length ? '<b class="seg-empty">칸 없음 (자동으로 그림)</b>' : (Math.abs(diff) <= 5 ? `<b class="seg-ok">합계 ${sum.toLocaleString()} ${diff ? '≈' : '='} ${target.toLocaleString()}</b>` : `<b class="seg-bad">합계 ${sum.toLocaleString()} / 길이 ${target.toLocaleString()} (${diff > 0 ? '+' : ''}${diff.toLocaleString()})</b>`);
       return `<div class="seg-sec" data-sec="${sec.key}">
         <div class="seg-sec-head">${sec.title} <span>${sec.dir}</span>${tag(item, sec.key)} ${status}</div>
-        ${list.map((g, i) => `<div class="seg-row" data-i="${i}">
-          <span class="seg-no">${i + 1}</span>
+        ${list.map((g, i) => `<div class="seg-row${g.fixed ? ' seg-fixed' : ''}" data-i="${i}" title="${g.fixed ? `자동 맞춤: 원래 ${g.fixed}` : (g.read ? '사진에서 읽음' : 'AI 짐작 또는 직접 입력')}">
+          <span class="seg-no ${g.fixed ? 'fx' : (g.read ? 'rd' : 'gs')}">${i + 1}</span>
           <select data-f="t" class="form-control">${options(sec.types, sec.types[g.t] ? g.t : Object.keys(sec.types)[0])}</select>
           <input type="number" data-f="w" class="form-control" value="${esc(g.w)}" step="10" aria-label="폭">
           ${/pper/.test(sec.key) ? `<input type="number" data-f="h" class="form-control" value="${esc(g.h || '')}" placeholder="높이" step="10" title="이 칸만 높이가 다르면 (예: 후드 박스 180). 빈칸이면 상부 높이 그대로" aria-label="칸 높이">` : g.t === 'cook' || g.t === 'micro' ? `<label class="seg-under"><input type="checkbox" data-f="under"${g.under === 'drawer' ? ' checked' : ''}>밑 서랍</label>` : '<span></span>'}
@@ -1007,6 +1053,7 @@
             else if (el.dataset.f === 'h') { const h = parseInt(el.value, 10); if (h > 0) g.h = h; else delete g.h; }
             else if (el.dataset.f === 'under') { if (el.checked) g.under = 'drawer'; else delete g.under; }
             g.read = false;
+            delete g.fixed;
             touch();
           };
         });
@@ -1858,6 +1905,14 @@
       .seg-under { font-size:11px; display:flex; align-items:center; gap:2px; white-space:nowrap; }
       .seg-under input { width:auto; }
       .seg-add { align-self:flex-start; }
+      .seg-check { border-radius:6px; padding:6px 8px; font-size:12px; }
+      .seg-check.ok { background:#DCFCE7; color:#166534; }
+      .seg-check.bad { background:#FEE2E2; color:#991B1B; }
+      .seg-check span { font-weight:500; font-size:11px; }
+      .seg-check ul { margin:4px 0 0 16px; padding:0; }
+      .seg-fixed-note { margin-top:4px; color:#B91C1C; font-weight:700; }
+      .seg-row.seg-fixed .form-control { border-color:#DC2626; background:#FEF2F2; }
+      .seg-no.rd { color:#166534; font-weight:800; } .seg-no.gs { color:#B45309; } .seg-no.fx { color:#DC2626; font-weight:800; }
       .seg-heights-grid { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:6px; }
       .seg-heights-grid label { font-size:11px; color:var(--text-secondary); min-width:0; }
       .sketch-item-row .form-control { width:100%; min-width:0; font-size:12px; padding:6px; box-sizing:border-box; }
