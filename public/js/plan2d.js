@@ -395,7 +395,7 @@ class KitchenPlan2DEngine {
       const bayEndPx = pxEnd - (hasTall && !isLeftTall ? tallWpx : 0);
       const bx = this.bayPositions(s, counterStartPx, bayEndPx, sc, { sink: sW, prep: pW, cook: cW });
       const defaultOrder = bx.isDefault;
-      const SEG_LABEL = { corner: '코너', sink: '개수대', cook: '가열대', prep: '조리대', drawer: '서랍', door: '수납', filler: '마감', open: '빈칸', dishwasher: '식기세척기', micro: '전자레인지', spice: '양념장' };
+      const SEG_LABEL = { corner: '코너', sink: '개수대', cook: '가열대', prep: '조리대', drawer: '서랍', door: '수납', filler: '마감', open: '빈칸', dishwasher: '식기세척기', micro: '전자레인지', spice: '양념장', ep: 'EP', unknown: '미확인' };
       const upperDPx = uD * sc;
 
       // 섹션 타이틀
@@ -749,6 +749,11 @@ class KitchenPlan2DEngine {
           } else if (g.t === 'cook' && g.under === 'drawer') {
             drawers(bodyTopY, 3);
             segLeaves.push({ x1: g.x0, x2: g.x1, w: g.w });
+          } else if (g.t === 'unknown') {
+            // 종류 모르는 칸: 짐작해서 그리지 않고 '미확인'으로 표시
+            parts.push(`<rect x="${g.x0}" y="${bodyTopY}" width="${w}" height="${bodyPxH}" fill="#FEF3C7" stroke="#B45309" stroke-width="1.2" stroke-dasharray="5,3"/>
+              ${w >= 22 ? `<text x="${(g.x0 + g.x1) / 2}" y="${bodyTopY + bodyPxH / 2 + 3}" text-anchor="middle" font-size="9" font-weight="800" fill="#92400E">미확인</text>` : ''}`);
+            segLeaves.push({ x1: g.x0, x2: g.x1, w: g.w });
           } else if (g.t === 'spice') {
             parts.push(drawDoorLeaf(g.x0, bodyTopY, w, bodyPxH, 'left'));
             if (w >= 22) parts.push(`<text x="${(g.x0 + g.x1) / 2}" y="${bodyTopY + bodyPxH / 2}" text-anchor="middle" font-size="8.5" font-weight="700" fill="#334155">양념</text>`);
@@ -826,6 +831,9 @@ class KitchenPlan2DEngine {
             const ghPx = g.h ? Math.min(g.h, uH) * sc : uPxH;
             if (g.t === 'filler' || g.t === 'ep' || w < 40 * sc * 10 / 2.2) {
               parts.push(`<rect x="${g.x0}" y="${uTopY}" width="${w}" height="${ghPx}" fill="${doorFill}" stroke="#313131" stroke-width="1.2"/>`);
+            } else if (g.t === 'unknown') {
+              parts.push(`<rect x="${g.x0}" y="${uTopY}" width="${w}" height="${ghPx}" fill="#FEF3C7" stroke="#B45309" stroke-width="1.2" stroke-dasharray="5,3"/>
+                <text x="${(g.x0 + g.x1) / 2}" y="${uTopY + ghPx / 2 + 3}" text-anchor="middle" font-size="9" font-weight="800" fill="#92400E">미확인</text>`);
             } else if (g.t === 'hood' && s.hoodType === 'chimney') {
               // 침니 후드: 칸 폭 그대로 후드 박스 + 천장까지 연통
               const cx = (g.x0 + g.x1) / 2;
