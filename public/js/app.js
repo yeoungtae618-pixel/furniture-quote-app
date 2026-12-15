@@ -57,6 +57,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       floorDesign: 'natural_oak',
       underlightTemp: 'warm',
       hoodType: 'hidden',
+      demolition: true,
       cooktopType: 'black_ind',
       faucetType: 'gooseneck',
       sinkFaucetCombo: 'square_gooseneck',
@@ -222,6 +223,14 @@ document.addEventListener('DOMContentLoaded', async () => {
     calculateQuote();
   }
 
+  function hiddenHoodPrice() {
+    const it = (settings.fixedItems || []).find(fi => fi.id === 'item-hood');
+    return it ? (parseInt(it.price, 10) || 0) : 150000;
+  }
+  function demolitionPrice() {
+    return Number(settings.demolitionPrice) >= 0 && settings.demolitionPrice !== undefined && settings.demolitionPrice !== '' ? Number(settings.demolitionPrice) : 200000;
+  }
+
   // 3. 다중 맞춤 가구 품목별 정밀 견적 산출 (카테고리별 공장 원가 + 기성 도어 + 부자재 + 시공비 + 마진)
   function roundThousand(val) {
     return Math.round((Number(val) || 0) / 1000) * 1000;
@@ -357,17 +366,22 @@ document.addEventListener('DOMContentLoaded', async () => {
       const fixedLed = (settings.fixedItems || []).find(fi => fi.id === 'item-led');
       const ledPrice = (fixedLed && fixedLed.enabled) ? (parseInt(fixedLed.price) || 60000) : 0;
 
-      hardwareCost = sfPrice + hwPrice + ledPrice;
+      // 히든 후드: 상부장 안에 넣는 후드 (설정의 '히든 후드' 단가)
+      const hoodPrice = s.hoodType === 'hidden' ? hiddenHoodPrice() : 0;
+
+      hardwareCost = sfPrice + hwPrice + ledPrice + hoodPrice;
 
       installCost = roundThousand(
         (settings.installBase || 250000) + totalM * (settings.installPerMeter || 40000)
       );
+      // 기존 가구 철거·폐기: 기본 포함 (체크를 끄면 빠짐)
+      if (s.demolition !== false) installCost += demolitionPrice();
     }
 
     const marginMultiplier = 1 + ((settings.marginPercent || 25) / 100);
     const rawTotal = bodyCost + doorCost + topCost + hardwareCost + installCost;
     const totalPrice = Math.max(10000, Math.round((rawTotal * marginMultiplier) / 10000) * 10000);
-    const depositPrice = Math.round((totalPrice * ((settings.depositPercent || 10) / 100)) / 10000) * 10000;
+    const depositPrice = Math.round((totalPrice * ((settings.depositPercent || 50) / 100)) / 10000) * 10000;
     const balancePrice = Math.max(0, totalPrice - depositPrice);
 
     item.pricing = {
@@ -510,6 +524,11 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (wingBox) {
       wingBox.style.display = (activeLayout === 'straight') ? 'none' : 'block';
     }
+
+    const chkUpperEl = document.getElementById('check-upper-cabinets');
+    if (chkUpperEl) chkUpperEl.checked = s.hasUpperCabinets !== false;
+    const hoodSelEl = document.getElementById('select-hood-type');
+    if (hoodSelEl && s.hoodType) hoodSelEl.value = s.hoodType;
 
     // 도어 카드 갱신
     updateSelectedDoorCard();
@@ -714,7 +733,9 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     document.getElementById('quote-margin-label').innerText = `마진 ${settings.marginPercent || 25}%`;
     document.getElementById('quote-total-price').innerText = (state.pricing.totalPrice || 0).toLocaleString() + '원';
-    document.getElementById('quote-deposit-label').innerText = `계약금 ${settings.depositPercent || 10}%`;
+    document.getElementById('quote-deposit-label').innerText = `계약금 ${settings.depositPercent || 50}%`;
+    const fDepLbl = document.getElementById('field-deposit-label');
+    if (fDepLbl) fDepLbl.innerText = `계약금 ${settings.depositPercent || 50}%`;
     document.getElementById('quote-deposit-price').innerText = (state.pricing.depositPrice || 0).toLocaleString() + '원';
 
     const grandCountEl = document.getElementById('order-grand-count');
@@ -764,26 +785,98 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
   }
 
-  // 4. 네비게이션 뷰 전환 (PC 사이드바 + 모바일 상단/하단 전환)
+  // 4. 네비게이션: 로그인한 역할(대표·W·F)에 따라 메뉴가 다름
+  //   W = 고객응대 > 가견적 > 계약 > 일정조율 > 리뷰
+  //   F = 실측 > 실견적·일정 > 제작 > 시공 > 사후관리
+  //   대표 = W 화면 / F 화면을 바꿔 보며 전부 + 설정
   const WORK_VIEWS = ['sketch', 'formula', 'cost', 'studio', 'field'];
   let currentView = 'orders';
   let linkedQuote = null;
-  const navViews = ['studio', 'sketch', 'formula', 'cost', 'field', 'orders', 'schedule', 'company', 'settings', 'doors'];
-  // 메뉴 5개: 같은 묶음 안의 화면은 상단 작은 탭으로 전환
-  const navGroups = {
-    sketch: ['sketch', 'formula', 'cost'],
-    studio: ['studio', 'field'],
-    orders: ['orders', 'schedule'],
-    company: ['company', 'settings', 'doors']
+  const FLOW_VIEWS = ['flow-measure', 'flow-requote', 'flow-make', 'flow-install', 'flow-after', 'flow-contract', 'flow-review'];
+  const navViews = ['studio', 'sketch', 'formula', 'cost', 'field', 'orders', 'schedule', 'company', 'settings', 'doors', ...FLOW_VIEWS];
+  const ROLE = (document.querySelector('meta[name="wp-role"]') || {}).content || 'admin';
+  const ICONS = {
+    users: '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+    calc: '<rect x="4" y="2" width="16" height="20" rx="2"/><line x1="8" y1="6" x2="16" y2="6"/><line x1="8" y1="11" x2="8" y2="11"/><line x1="12" y1="11" x2="12" y2="11"/><line x1="16" y1="11" x2="16" y2="11"/><line x1="8" y1="15" x2="8" y2="15"/><line x1="12" y1="15" x2="12" y2="15"/><line x1="16" y1="15" x2="16" y2="18"/>',
+    doc: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/>',
+    cal: '<rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>',
+    star: '<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>',
+    ruler: '<path d="M21.3 8.7 8.7 21.3a1 1 0 0 1-1.4 0l-4.6-4.6a1 1 0 0 1 0-1.4L15.3 2.7a1 1 0 0 1 1.4 0l4.6 4.6a1 1 0 0 1 0 1.4z"/><line x1="7.5" y1="10.5" x2="9.5" y2="12.5"/><line x1="10.5" y1="7.5" x2="12.5" y2="9.5"/><line x1="13.5" y1="4.5" x2="15.5" y2="6.5"/>',
+    box: '<path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/>',
+    tool: '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>',
+    heart: '<path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78L12 21.23l8.84-8.84a5.5 5.5 0 0 0 0-7.78z"/>',
+    gear: '<circle cx="12" cy="12" r="3"/><path d="M12 1v3M12 20v3M4.22 4.22l2.12 2.12M17.66 17.66l2.12 2.12M1 12h3M20 12h3M4.22 19.78l2.12-2.12M17.66 6.34l2.12-2.12"/>'
   };
-  const groupTitles = { sketch: '가견적', studio: '본견적', orders: '고객', company: '설정' };
-  const subTabLabels = { orders: '고객 목록', schedule: '시공 일정', sketch: '사진 도면', formula: '산출표', cost: '원가', studio: '설계', field: '현장 실측', company: '사업자 정보', settings: '자재 단가', doors: '도어' };
-  const groupOf = view => Object.keys(navGroups).find(g => navGroups[g].includes(view)) || view;
+  const ROLE_NAV = {
+    w: [
+      { key: 'w-cx', label: '고객응대', icon: 'users', views: ['orders'] },
+      { key: 'w-rough', label: '가견적', icon: 'calc', views: ['formula', 'studio', 'sketch'] },
+      { key: 'w-contract', label: '계약', icon: 'doc', views: ['flow-contract'] },
+      { key: 'w-sched', label: '일정조율', icon: 'cal', views: ['schedule'] },
+      { key: 'w-review', label: '리뷰', icon: 'star', views: ['flow-review'] }
+    ],
+    f: [
+      { key: 'f-measure', label: '실측', icon: 'ruler', views: ['flow-measure', 'field', 'studio'] },
+      { key: 'f-requote', label: '실견적·일정', icon: 'calc', views: ['flow-requote', 'formula', 'cost'] },
+      { key: 'f-make', label: '제작', icon: 'box', views: ['flow-make'] },
+      { key: 'f-install', label: '시공', icon: 'tool', views: ['flow-install', 'schedule'] },
+      { key: 'f-after', label: '사후관리', icon: 'heart', views: ['flow-after'] }
+    ]
+  };
+  const SETTINGS_GROUP = { key: 'company', label: '설정', icon: 'gear', views: ['company', 'settings', 'doors'] };
+  const SIDE_KEY = 'woodpecker.side';
+  let side = ROLE === 'admin' ? (localStorage.getItem(SIDE_KEY) === 'f' ? 'f' : 'w') : ROLE;
+  const navGroupList = () => [...ROLE_NAV[side], ...(ROLE === 'admin' ? [SETTINGS_GROUP] : [])];
+  const subTabLabels = {
+    orders: '고객 목록', schedule: '시공 일정', sketch: '사진 판독', formula: '산출표', cost: '원가', studio: '도면',
+    field: '현장 실측', company: '사업자 정보', settings: '자재 단가', doors: '도어',
+    'flow-measure': '발주 받은 건', 'flow-requote': '확정서 보내기', 'flow-make': '제작', 'flow-install': '시공',
+    'flow-after': '사후관리', 'flow-contract': '계약', 'flow-review': '리뷰'
+  };
+  let currentGroup = null;
+  const groupOf = view => {
+    const list = navGroupList();
+    if (currentGroup && currentGroup.views.includes(view)) return currentGroup;
+    return list.find(g => g.views.includes(view)) || null;
+  };
+
+  function renderNav() {
+    const svg = name => `<svg class="icon" viewBox="0 0 24 24">${ICONS[name] || ''}</svg>`;
+    const list = navGroupList();
+    const pc = document.querySelector('.sidebar .nav-menu');
+    const mob = document.querySelector('.mobile-bottom-nav');
+    const switcher = ROLE === 'admin'
+      ? `<div class="side-switch" role="group" aria-label="화면 고르기"><button type="button" data-side="w" class="${side === 'w' ? 'on' : ''}">W 업체</button><button type="button" data-side="f" class="${side === 'f' ? 'on' : ''}">F 업체</button></div>`
+      : `<div class="side-badge">${ROLE === 'w' ? 'W 업체' : 'F 업체'}</div>`;
+    if (pc) pc.innerHTML = switcher + list.map(g => `<button class="nav-item" data-nav="${g.key}">${svg(g.icon)}${g.label}</button>`).join('');
+    if (mob) mob.innerHTML = list.map(g => `<button class="mobile-nav-btn" data-nav="${g.key}">${svg(g.icon)}<span>${g.label}</span></button>`).join('');
+    const mh = document.querySelector('.mobile-header');
+    if (mh) {
+      let ms = mh.querySelector('.side-switch, .side-badge');
+      if (ms) ms.remove();
+      mh.insertAdjacentHTML('beforeend', switcher);
+    }
+    document.querySelectorAll('[data-nav]').forEach(btn => btn.addEventListener('click', () => {
+      const g = list.find(x => x.key === btn.dataset.nav);
+      if (!g) return;
+      currentGroup = g;
+      switchView(g.views[0]);
+    }));
+    document.querySelectorAll('[data-side]').forEach(btn => btn.addEventListener('click', () => {
+      if (btn.dataset.side === side) return;
+      side = btn.dataset.side;
+      localStorage.setItem(SIDE_KEY, side);
+      currentGroup = null;
+      renderNav();
+      switchView(navGroupList()[0].views[0]);
+    }));
+  }
 
   function renderSubTabs(viewName) {
     const box = document.getElementById('sub-tabs');
     if (!box) return;
-    const views = navGroups[groupOf(viewName)] || [];
+    const g = groupOf(viewName);
+    const views = g ? g.views : [];
     if (views.length < 2) {
       box.innerHTML = '';
       box.style.display = 'none';
@@ -795,6 +888,26 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 
   function switchView(viewName) {
+    // 메뉴 묶음 이름으로 불러도 그 묶음의 첫 화면으로
+    const asGroup = navGroupList().find(g => g.key === viewName);
+    if (asGroup) { currentGroup = asGroup; viewName = asGroup.views[0]; }
+    // 예전 메뉴 이름(가견적=sketch 등)으로 불린 경우, 이 역할에 없는 화면이면 첫 메뉴로
+    if (!navGroupList().some(g => g.views.includes(viewName))) {
+      if (ROLE === 'admin' && ['company', 'settings', 'doors'].includes(viewName)) {
+        currentGroup = SETTINGS_GROUP;
+      } else {
+        const other = ROLE === 'admin' && ROLE_NAV[side === 'w' ? 'f' : 'w'].some(g => g.views.includes(viewName));
+        if (other) {
+          side = side === 'w' ? 'f' : 'w';
+          localStorage.setItem(SIDE_KEY, side);
+          currentGroup = null;
+          renderNav();
+        } else {
+          currentGroup = navGroupList()[0];
+          viewName = currentGroup.views[0];
+        }
+      }
+    }
     currentView = viewName;
     navViews.forEach(v => {
       const el = document.getElementById(`view-${v}`);
@@ -802,11 +915,12 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
 
     const group = groupOf(viewName);
+    currentGroup = group;
     document.querySelectorAll('[data-nav]').forEach(btn => {
-      btn.classList.toggle('active', btn.dataset.nav === group);
+      btn.classList.toggle('active', !!group && btn.dataset.nav === group.key);
     });
     const titleEl = document.getElementById('pc-page-title');
-    if (titleEl) titleEl.innerText = groupTitles[group] || '';
+    if (titleEl) titleEl.innerText = group ? group.label : '';
     renderSubTabs(viewName);
     const linkedBar = document.getElementById('linked-order-bar');
     if (linkedBar) linkedBar.classList.toggle('off-here', !WORK_VIEWS.includes(viewName));
@@ -821,8 +935,15 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (viewName === 'studio') requestAnimationFrame(() => { if (engine) engine.resize(); });
     if (viewName === 'company') populateCompanyForm();
     if (viewName === 'doors') renderDoorAdminTable();
+    if (FLOW_VIEWS.includes(viewName) && window.WFlow) window.WFlow.render(viewName);
     if (window.placeViewer) window.placeViewer(viewName);
   }
+  document.querySelectorAll('[data-role-only]').forEach(el => {
+    if (!el.dataset.roleOnly.split(',').includes(ROLE)) el.style.display = 'none';
+  });
+  window.getCurrentView = () => currentView;
+  window.WP_ROLE = ROLE;
+  renderNav();
 
   // 수주·스케치 화면과 공유하는 기능
   window.woodpeckerApp = {
@@ -903,6 +1024,29 @@ document.addEventListener('DOMContentLoaded', async () => {
       sel.classList.toggle('empty', !cur);
       const card = document.getElementById('cust-pick-card');
       if (card) card.style.display = cur ? '' : 'none';
+    },
+    // 산출표 치수(모양·가로·날개·도어) → 설계 화면 2D·3D 도면
+    drawFromDims(d) {
+      const sinkIdx = (state.items || []).findIndex(it => (it.category || (it.spec && it.spec.category) || 'sink') === 'sink');
+      if (sinkIdx >= 0 && sinkIdx !== state.activeItemIndex) switchActiveItem(sinkIdx);
+      state.spec.category = 'sink';
+      state.spec.layoutType = d.shape === 'U' ? 'u_shape' : (d.shape === 'L' ? 'l_left' : 'straight');
+      if (d.wing) state.spec.sideLength = Math.max(1000, Number(d.wing) || 1800);
+      state.spec.hasUpperCabinets = !!d.hasUpper;
+      state.spec.hoodType = d.hiddenHood ? 'hidden' : 'chimney';
+      state.spec.demolition = !!d.demolition;
+      if (d.door) {
+        state.selectedDoor = doorCatalog.find(x => x.id === d.door.id) || d.door;
+        state.spec.doorColor = state.selectedDoor.colorHex;
+        state.spec.doorStyle = state.selectedDoor.style === 'shaker' ? 'shaker' : 'flat';
+        state.spec.selectedDoorName = state.selectedDoor.name;
+        updateSelectedDoorCard();
+      }
+      syncWidths(Math.max(600, Number(d.width) || 2700));
+      syncFormInputsFromSpec();
+      syncFieldFormFromState();
+      switchView('studio');
+      requestAnimationFrame(() => { if (engine) engine.resize(); if (plan2dEngine) plan2dEngine.render(); });
     },
     linkedCustomer: () => linkedQuote,
     rememberQuote(q) {
@@ -987,11 +1131,6 @@ document.addEventListener('DOMContentLoaded', async () => {
   window.syncFormInputsFromSpec = syncFormInputsFromSpec;
   window.calculateQuote = calculateQuote;
 
-  document.querySelectorAll('[data-nav]').forEach(btn => {
-    btn.addEventListener('click', () => {
-      switchView(btn.dataset.nav);
-    });
-  });
 
   // 5. 실측 치수 컨트롤 바인딩
   const sliderTotalW = document.getElementById('slider-total-w');
@@ -1282,7 +1421,10 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   document.getElementById('select-hood-type').addEventListener('change', e => {
     state.spec.hoodType = e.target.value;
+    const fH = document.getElementById('field-select-hood');
+    if (fH) fH.value = state.spec.hoodType;
     syncVisualEngines();
+    calculateQuote();
   });
   document.getElementById('select-cooktop-type').addEventListener('change', e => {
     state.spec.cooktopType = e.target.value;
@@ -1413,6 +1555,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     setVal('field-midway-h', state.spec.midwayHeight);
 
     setVal('field-select-hood', state.spec.hoodType);
+    const chkDemoEl = document.getElementById('chk-field-demo');
+    if (chkDemoEl) chkDemoEl.checked = state.spec.demolition !== false;
     setVal('field-select-cooktop', state.spec.cooktopType);
     setVal('field-select-faucet', state.spec.faucetType);
     setVal('field-select-sink-faucet', state.spec.sinkFaucetCombo || 'square_gooseneck');
@@ -1601,6 +1745,14 @@ document.addEventListener('DOMContentLoaded', async () => {
         const sH = document.getElementById('select-hood-type');
         if (sH) sH.value = state.spec.hoodType;
         syncVisualEngines();
+        calculateQuote();
+      });
+    }
+    const fDemo = document.getElementById('chk-field-demo');
+    if (fDemo) {
+      fDemo.addEventListener('change', e => {
+        state.spec.demolition = e.target.checked;
+        calculateQuote();
       });
     }
     const fCook = document.getElementById('field-select-cooktop');
@@ -1833,7 +1985,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             <div style="font-size:17px; font-weight:800; color:#18181B;">${state.orderGrandTotal.toLocaleString()}원</div>
           </div>
           <div style="text-align:right;">
-            <div style="font-size:11.5px; color:#626262;">발주 계약금 (${settings.depositPercent || 10}%): <strong>${state.orderGrandDeposit.toLocaleString()}원</strong></div>
+            <div style="font-size:11.5px; color:#626262;">발주 계약금 (${settings.depositPercent || 50}%): <strong>${state.orderGrandDeposit.toLocaleString()}원</strong></div>
             <div style="font-size:10.5px; color:#626262;">입금계좌: ${settings.bankName || '국민은행'} ${settings.bankAccount || '123402-04-567890'} (${settings.bankHolder || '피앙세가구'})</div>
           </div>
         </div>
@@ -2090,7 +2242,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       `${quote.customer.name}님, 실측 3D · 2D 평면 도면 및 정식 공급계약서가 도착했습니다.\n\n` +
       `• 발주 품목 (총 ${quote.items?.length || 1}건):\n${itemsText}\n\n` +
       `• 총 계약 공급가액: ${grandTot}원\n` +
-      `• 발주 계약금(${settings.depositPercent || 10}%): ${grandDep}원\n` +
+      `• 발주 계약금(${settings.depositPercent || 50}%): ${grandDep}원\n` +
       `• 입금 계좌: ${smsBank}\n` +
       (settings.companyPhone ? `• 문의/상담: ${settings.companyPhone}\n\n` : '\n') +
       `스마트폰으로 3D/평면 도면 확인 및 전자서명:\n${mobileViewerUrl}`;
@@ -2295,7 +2447,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     document.getElementById('set-install-base').value = settings.installBase || 250000;
     document.getElementById('set-install-meter').value = settings.installPerMeter || 40000;
     document.getElementById('set-margin').value = settings.marginPercent || 25;
-    document.getElementById('set-deposit').value = settings.depositPercent || 10;
+    document.getElementById('set-deposit').value = settings.depositPercent || 50;
 
     renderFixedItemsEditor();
   }
@@ -2351,7 +2503,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       installBase: parseInt(document.getElementById('set-install-base').value) || 250000,
       installPerMeter: parseInt(document.getElementById('set-install-meter').value) || 40000,
       marginPercent: parseFloat(document.getElementById('set-margin').value) || 25,
-      depositPercent: parseFloat(document.getElementById('set-deposit').value) || 10
+      depositPercent: parseFloat(document.getElementById('set-deposit').value) || 50
     };
 
     try {

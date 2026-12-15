@@ -52,9 +52,40 @@ function safeEqual(a, b) {
   return crypto.timingSafeEqual(Buffer.from(hmac(a)), Buffer.from(hmac(b)));
 }
 
+// 로그인한 역할: 'admin'(대표) · 'w'(W 업체) · 'f'(F 업체), 로그인 안 했으면 null
+function sessionRole(req) {
+  const match = /(?:^|;\s*)admin_session=(\d+)\.(?:(admin|w|f)\.)?([a-f0-9]{64})/.exec(req.headers.cookie || '');
+  if (!match || Number(match[1]) <= Date.now()) return null;
+  const role = match[2] || 'admin';
+  const signed = match[2] ? hmac('session:' + match[1] + ':' + role) : hmac('session:' + match[1]);
+  return safeEqual(match[3], signed) ? role : null;
+}
+
 function isAdmin(req) {
-  const match = /(?:^|;\s*)admin_session=(\d+)\.([a-f0-9]{64})/.exec(req.headers.cookie || '');
-  return !!match && Number(match[1]) > Date.now() && safeEqual(match[2], hmac('session:' + match[1]));
+  return !!sessionRole(req);
+}
+
+// W·F 업체 비밀번호 (대표가 설정 화면에서 정함, 해시로만 저장)
+function hashPassword(pw) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  return salt + ':' + crypto.scryptSync(String(pw), salt, 32).toString('hex');
+}
+
+function checkPassword(pw, stored) {
+  const [salt, hash] = String(stored || '').split(':');
+  if (!salt || !hash) return false;
+  const got = crypto.scryptSync(String(pw), salt, 32);
+  const want = Buffer.from(hash, 'hex');
+  return want.length === got.length && crypto.timingSafeEqual(got, want);
+}
+
+function roleForPassword(pw) {
+  if (process.env.ADMIN_PASSWORD && safeEqual(pw, process.env.ADMIN_PASSWORD)) return 'admin';
+  const st = readJson(SETTINGS_FILE, DEFAULT_SETTINGS);
+  const pass = st.rolePass || {};
+  if (pass.w && checkPassword(pw, pass.w)) return 'w';
+  if (pass.f && checkPassword(pw, pass.f)) return 'f';
+  return null;
 }
 
 function loginPage(message) {
@@ -76,7 +107,8 @@ app.post('/login', express.urlencoded({ extended: false, limit: '10kb' }), (req,
   const expected = process.env.ADMIN_PASSWORD;
   if (!expected) return res.status(503).send(loginPage('서버에 ADMIN_PASSWORD가 설정되지 않았습니다.'));
   if (Date.now() < lockedUntil) return res.status(429).send(loginPage('여러 번 틀려 잠겼습니다. 15분 후 다시 시도해주세요.'));
-  if (!safeEqual((req.body && req.body.password) || '', expected)) {
+  const role = roleForPassword((req.body && req.body.password) || '');
+  if (!role) {
     loginFails += 1;
     if (loginFails >= MAX_LOGIN_FAILS) {
       loginFails = 0;
@@ -86,7 +118,7 @@ app.post('/login', express.urlencoded({ extended: false, limit: '10kb' }), (req,
   }
   loginFails = 0;
   const expires = String(Date.now() + SESSION_MS);
-  res.cookie('admin_session', expires + '.' + hmac('session:' + expires), {
+  res.cookie('admin_session', expires + '.' + role + '.' + hmac('session:' + expires + ':' + role), {
     httpOnly: true, sameSite: 'lax', maxAge: SESSION_MS, secure: req.headers['x-forwarded-proto'] === 'https'
   });
   res.redirect(303, '/admin');
@@ -100,6 +132,18 @@ app.use('/api', (req, res, next) => {
     || (req.method === 'POST' && req.path === '/public/inquiry');
   if (isPublic || isAdmin(req)) return next();
   res.status(401).json({ success: false, message: '로그인이 필요합니다.' });
+});
+
+// 대표만: 설정·단가·도어·문자 설정·업체 비밀번호·고객 삭제·AI 설정·수불부
+app.use('/api', (req, res, next) => {
+  const role = sessionRole(req);
+  if (!role || role === 'admin') return next();
+  const p = req.path;
+  const ownerOnly = (req.method !== 'GET' && (p === '/settings' || p.startsWith('/doors') || p === '/sms/config' || p === '/sketch/ai-config'))
+    || p.startsWith('/roles') || p.startsWith('/ledger')
+    || (req.method === 'DELETE' && /^\/quotes\//.test(p));
+  if (ownerOnly) return res.status(403).json({ success: false, message: '대표만 할 수 있습니다.' });
+  next();
 });
 
 // DB 저장이 끝난 뒤에만 성공 응답
@@ -121,8 +165,12 @@ app.use('/api', (req, res, next) => {
 app.get('/admin', (req, res) => {
   res.set('Cache-Control', 'no-store');
   if (req.path.endsWith('/')) return res.redirect(301, '/admin');
-  if (!isAdmin(req)) return res.status(401).send(loginPage(''));
-  res.sendFile(path.join(__dirname, 'public', 'index.html'));
+  const role = sessionRole(req);
+  if (!role) return res.status(401).send(loginPage(''));
+  // 로그인한 역할을 화면에 알려줌 (W·F 메뉴 나누기)
+  const html = fs.readFileSync(path.join(__dirname, 'public', 'index.html'), 'utf-8')
+    .replace('<head>', `<head>\n  <meta name="wp-role" content="${role}">`);
+  res.type('html').send(html);
 });
 app.get('/index.html', (req, res) => res.redirect(301, '/admin'));
 
@@ -273,7 +321,8 @@ const DEFAULT_SETTINGS = {
   installPerMeter: 40000,
   
   marginPercent: 25,
-  depositPercent: 10,
+  depositPercent: 50,
+  demolitionPrice: 200000,
 
   // 견적서 고정 부자재/하드웨어 항목 (웹에서 직접 추가/수정/삭제 가능)
   fixedItems: [
@@ -317,7 +366,7 @@ function getLocalIpAddress() {
 
 // AI 키는 어떤 응답에도 포함하지 않음
 function publicSettings(settings) {
-  const { aiApiKey, smsApiKey, smsApiSecret, ...rest } = settings;
+  const { aiApiKey, smsApiKey, smsApiSecret, rolePass, ...rest } = settings;
   return rest;
 }
 
@@ -337,14 +386,23 @@ app.get('/api/server-info', (req, res) => {
 const DRAFT_FILE = path.join(DATA_DIR, 'draft.json');
 const DRAFT_IMAGE_FILE = path.join(DATA_DIR, 'draft_image.json');
 
+// 작업 중 값은 대표·W·F 각자 따로 (서로 덮어쓰지 않게)
+const draftFiles = req => {
+  const role = sessionRole(req);
+  const suffix = role && role !== 'admin' ? '_' + role : '';
+  return [path.join(DATA_DIR, 'draft' + suffix + '.json'), path.join(DATA_DIR, 'draft_image' + suffix + '.json')];
+};
+
 app.get('/api/draft', (req, res) => {
-  res.json({ success: true, draft: readJson(DRAFT_FILE, {}), image: readJson(DRAFT_IMAGE_FILE, {}) });
+  const [d, i] = draftFiles(req);
+  res.json({ success: true, draft: readJson(d, {}), image: readJson(i, {}) });
 });
 
 app.post('/api/draft', (req, res) => {
   const { draft, image } = req.body || {};
-  if (draft) writeJson(DRAFT_FILE, draft);
-  if (image) writeJson(DRAFT_IMAGE_FILE, image);
+  const [d, i] = draftFiles(req);
+  if (draft) writeJson(d, draft);
+  if (image) writeJson(i, image);
   res.json({ success: true });
 });
 
@@ -355,10 +413,40 @@ app.get('/api/settings', (req, res) => {
 
 app.post('/api/settings', (req, res) => {
   const current = readJson(SETTINGS_FILE, DEFAULT_SETTINGS);
-  const { aiApiKey, smsApiKey, smsApiSecret, smsSender, ...changes } = req.body;
+  const { aiApiKey, smsApiKey, smsApiSecret, smsSender, rolePass, ...changes } = req.body;
   const updated = { ...current, ...changes };
   writeJson(SETTINGS_FILE, updated);
   res.json({ success: true, settings: publicSettings(updated) });
+});
+
+// 로그인한 역할 (화면을 W·F로 나누는 데 씀)
+app.get('/api/me', (req, res) => {
+  res.json({ success: true, role: sessionRole(req) });
+});
+
+// W·F 업체 비밀번호 (대표만)
+app.get('/api/roles', (req, res) => {
+  const pass = readJson(SETTINGS_FILE, DEFAULT_SETTINGS).rolePass || {};
+  res.json({ success: true, w: !!pass.w, f: !!pass.f });
+});
+
+app.post('/api/roles', (req, res) => {
+  const b = req.body || {};
+  if (!['w', 'f'].includes(b.role)) return res.status(400).json({ success: false, message: '업체를 고르세요.' });
+  const pw = String(b.password || '');
+  const st = readJson(SETTINGS_FILE, DEFAULT_SETTINGS);
+  st.rolePass = { ...(st.rolePass || {}) };
+  if (!pw) {
+    delete st.rolePass[b.role];
+  } else {
+    if (pw.length < 4) return res.status(400).json({ success: false, message: '비밀번호는 4자 이상으로 해주세요.' });
+    if ((process.env.ADMIN_PASSWORD && safeEqual(pw, process.env.ADMIN_PASSWORD)) || ['w', 'f'].some(r => r !== b.role && st.rolePass[r] && checkPassword(pw, st.rolePass[r]))) {
+      return res.status(400).json({ success: false, message: '다른 계정과 같은 비밀번호는 쓸 수 없습니다.' });
+    }
+    st.rolePass[b.role] = hashPassword(pw);
+  }
+  writeJson(SETTINGS_FILE, st);
+  res.json({ success: true, w: !!st.rolePass.w, f: !!st.rolePass.f });
 });
 
 // 2. 기성 도어 카탈로그 조회/추가/수정/삭제
@@ -443,7 +531,8 @@ function withStage(q) {
 
 // 3. 견적 목록 및 통계
 app.get('/api/quotes', (req, res) => {
-  const quotes = readJson(QUOTES_FILE, []);
+  const all = readJson(QUOTES_FILE, []);
+  const quotes = sessionRole(req) === 'f' ? all.filter(q => q.po) : all;
   const totalCount = quotes.length;
   const signedCount = quotes.filter(q => q.status === 'signed' || q.status === 'paid').length;
   const paidCount = quotes.filter(q => q.status === 'paid').length;
@@ -701,6 +790,119 @@ app.post('/api/quotes/:id/payment', (req, res) => {
   writeJson(QUOTES_FILE, quotes);
 
   res.json({ success: true, quote: quotes[idx] });
+});
+
+// ===================================================
+// 발주 흐름: W 발주서 → F 실측 → F 발주 확정서(실견적·시공일) → 대표 계약서 발송 → 고객 서명
+//           → F 제작 → F 시공 → 사후관리 / W 리뷰
+// ===================================================
+function flowRoleOk(req, res, roles) {
+  const role = sessionRole(req);
+  if (role === 'admin' || roles.includes(role)) return true;
+  res.status(403).json({ success: false, message: '이 업체 화면에서는 할 수 없는 일입니다.' });
+  return false;
+}
+
+function findQuote(id) {
+  const quotes = readJson(QUOTES_FILE, []);
+  return { quotes, quote: quotes.find(q => q.id === id) };
+}
+
+const clipText = (v, n) => String(v == null ? '' : v).trim().slice(0, n);
+const isDate = v => /^\d{4}-\d{2}-\d{2}$/.test(String(v || ''));
+
+// W → F 발주서 (가견적 + 고객 정보 + 요청사항, 도면은 치수로 다시 그림)
+app.post('/api/quotes/:id/po', (req, res) => {
+  if (!flowRoleOk(req, res, ['w'])) return;
+  const { quotes, quote } = findQuote(req.params.id);
+  if (!quote) return res.status(404).json({ success: false, message: '고객을 찾을 수 없습니다.' });
+  if (quote.po && quote.po.status === 'confirmed') return res.status(409).json({ success: false, message: 'F 업체가 이미 발주를 확정했습니다.' });
+  const b = req.body || {};
+  const rough = b.rough;
+  if (!rough || typeof rough !== 'object' || !rough.sheet || !Array.isArray(rough.sheet.rows) || !rough.sheet.rows.length || JSON.stringify(rough).length > 50000) {
+    return res.status(400).json({ success: false, message: '가견적(산출표)을 먼저 넣어주세요.' });
+  }
+  const now = new Date().toISOString();
+  quote.rough = { ...rough, savedAt: now };
+  quote.po = { status: 'sent', sentAt: now, request: clipText(b.request, 2000), formula: rough.formula || {}, sheet: rough.sheet };
+  advanceStage(quote, 'measure', '발주서 전송');
+  quote.updatedAt = now;
+  writeJson(QUOTES_FILE, quotes);
+  res.json({ success: true, quote: withStage(quote) });
+});
+
+// F: 실측 끝
+app.post('/api/quotes/:id/po/measured', (req, res) => {
+  if (!flowRoleOk(req, res, ['f'])) return;
+  const { quotes, quote } = findQuote(req.params.id);
+  if (!quote || !quote.po) return res.status(404).json({ success: false, message: '발주서를 찾을 수 없습니다.' });
+  quote.po.measuredAt = quote.po.measuredAt || new Date().toISOString();
+  if (req.body && req.body.measureNote !== undefined) quote.po.measureNote = clipText(req.body.measureNote, 2000);
+  writeJson(QUOTES_FILE, quotes);
+  res.json({ success: true, quote: withStage(quote) });
+});
+
+// F → 대표 발주 확정서 (실견적 공급가액 + 시공일)
+app.post('/api/quotes/:id/po/confirm', (req, res) => {
+  if (!flowRoleOk(req, res, ['f'])) return;
+  const { quotes, quote } = findQuote(req.params.id);
+  if (!quote || !quote.po) return res.status(404).json({ success: false, message: '발주서를 찾을 수 없습니다.' });
+  if (quote.status !== 'pending') return res.status(409).json({ success: false, message: '고객 서명이 끝난 건은 금액을 바꿀 수 없습니다.' });
+  const b = req.body || {};
+  const supply = Math.round(Number(b.supply));
+  if (!(supply > 0) || supply > 10000000000) return res.status(400).json({ success: false, message: '실견적 공급가액을 넣어주세요.' });
+  if (!isDate(b.installDate)) return res.status(400).json({ success: false, message: '시공일을 골라주세요.' });
+  let rows = null;
+  if (b.sheet && Array.isArray(b.sheet.rows) && b.sheet.rows.length && JSON.stringify(b.sheet).length < 50000) rows = b.sheet.rows;
+  const st = { ...DEFAULT_SETTINGS, ...readJson(SETTINGS_FILE, DEFAULT_SETTINGS) };
+  const pct = Number(st.depositPercent) > 0 ? Number(st.depositPercent) : 50;
+  const vat = Math.round(supply * 0.1);
+  const grand = supply + vat;
+  const deposit = Math.round(grand * pct / 100 / 10000) * 10000;
+  const now = new Date().toISOString();
+  quote.poConfirm = { at: now, supply, vat, grand, installDate: b.installDate, note: clipText(b.note, 2000), rows };
+  quote.po.status = 'confirmed';
+  quote.po.measuredAt = quote.po.measuredAt || now;
+  quote.orderGrandTotal = grand;
+  quote.orderGrandDeposit = deposit;
+  quote.depositPercent = pct;
+  quote.installDate = b.installDate;
+  advanceStage(quote, 'quote', '발주 확정서');
+  quote.updatedAt = now;
+  writeJson(QUOTES_FILE, quotes);
+  res.json({ success: true, quote: withStage(quote) });
+});
+
+// 진행 표시: 계약서 발송·제작 완료·시공 완료·리뷰
+const FLOW_ACTIONS = {
+  contractSent: ['w'], made: ['f'], installed: ['f'], reviewRequested: ['w'], reviewDone: ['w']
+};
+app.post('/api/quotes/:id/flow', (req, res) => {
+  const action = req.body && req.body.action;
+  if (!FLOW_ACTIONS[action]) return res.status(400).json({ success: false, message: '알 수 없는 작업입니다.' });
+  if (!flowRoleOk(req, res, FLOW_ACTIONS[action])) return;
+  const { quotes, quote } = findQuote(req.params.id);
+  if (!quote) return res.status(404).json({ success: false, message: '고객을 찾을 수 없습니다.' });
+  const now = new Date().toISOString();
+  if (action === 'contractSent') {
+    if (!quote.poConfirm) return res.status(409).json({ success: false, message: 'F 업체의 발주 확정서가 아직 없습니다.' });
+    quote.contractSentAt = now;
+  } else if (action === 'made') {
+    if (quote.status === 'pending') return res.status(409).json({ success: false, message: '고객 서명 전입니다.' });
+    quote.madeAt = quote.madeAt || now;
+    advanceStage(quote, 'install', '제작 완료');
+  } else if (action === 'installed') {
+    if (!quote.madeAt) return res.status(409).json({ success: false, message: '제작 완료를 먼저 눌러주세요.' });
+    quote.installedAt = quote.installedAt || now;
+    advanceStage(quote, 'balance', '시공 완료');
+  } else if (action === 'reviewRequested') {
+    quote.review = { ...(quote.review || {}), requestedAt: now };
+  } else if (action === 'reviewDone') {
+    quote.review = { ...(quote.review || {}), doneAt: now, memo: clipText(req.body.memo, 1000) };
+  }
+  quote.updatedAt = now;
+  writeJson(QUOTES_FILE, quotes);
+  res.json({ success: true, quote: withStage(quote) });
 });
 
 // ===================================================
@@ -1697,7 +1899,17 @@ function startKeepAwake() {
   setInterval(ping, 10 * 60 * 1000);
 }
 
-loadStore().then(() => app.listen(PORT, '0.0.0.0', () => {
+function migrateSettings() {
+  const st = readJson(SETTINGS_FILE, DEFAULT_SETTINGS);
+  if (!st.depositSet50) {
+    if (Number(st.depositPercent) === 10 || st.depositPercent === undefined) st.depositPercent = 50;
+    st.depositSet50 = true;
+    writeJson(SETTINGS_FILE, st);
+    if (pool) return flushStore();
+  }
+}
+
+loadStore().then(migrateSettings).then(() => app.listen(PORT, '0.0.0.0', () => {
   const localIp = getLocalIpAddress();
   console.log(`\n======================================================`);
   console.log(`Woodpecker`);
