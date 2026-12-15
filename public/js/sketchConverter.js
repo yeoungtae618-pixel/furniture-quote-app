@@ -1327,6 +1327,16 @@
           if (sumOf('cook')) cookBay = sumOf('cook');
         }
         const bayOrder = isSink && !segs ? orderFromPositions(it, sinkBay, cookBay) : null;
+        // 칸 나누기에 코너가 있으면 모양도 ㄱ자로 (2D·3D 같은 모양)
+        let effLayout = it.layout;
+        if (isSink && segs && it.layout === 'I') {
+          if (segs[0].t === 'corner') effLayout = 'L';
+          else if (segs[segs.length - 1].t === 'corner') effLayout = 'R';
+          if (effLayout !== 'I') {
+            it.layout = effLayout;
+            if (!it.sideLength) it.sideLength = it.d + (effLayout === 'L' ? segs[0].w : segs[segs.length - 1].w);
+          }
+        }
         if (isSink) it._bays = [sinkBay, cookBay];
         const p = placed[idx];
         const tallType = /냉장고/.test(it.name) ? 'fridge' : (/팬트리|수납/.test(it.name) ? 'pantry' : 'appliance');
@@ -1341,7 +1351,7 @@
           spec: {
             ...base,
             category,
-            layoutType: isSink ? (layoutMap[it.layout] || 'straight') : 'straight',
+            layoutType: isSink ? (layoutMap[effLayout] || 'straight') : 'straight',
             sideLength: it.sideLength || 1800,
             wingHasUpper: old ? base.wingHasUpper : false,
             totalWidth: it.w,
@@ -1361,7 +1371,7 @@
             upperDepth: isSink ? it.upperD : 350,
             midwayHeight: isSink ? it.midH : 650,
             segments: segs ? segs.map(g => ({ t: g.t, w: g.w })) : null,
-            wingDepth: segs && it.layout === 'L' && segs[0].t === 'corner' ? segs[0].w : (segs && it.layout === 'R' && segs[segs.length - 1].t === 'corner' ? segs[segs.length - 1].w : null),
+            wingDepth: segs && effLayout === 'L' && segs[0].t === 'corner' ? segs[0].w : (segs && effLayout === 'R' && segs[segs.length - 1].t === 'corner' ? segs[segs.length - 1].w : null),
             upperSegments: isSink && (it.upperSegments || []).length ? it.upperSegments.map(g => ({ t: g.t, w: g.w })) : null,
             ...(isSink && it.hoodType ? { hoodType: it.hoodType } : {}),
             bayOrder: bayOrder,

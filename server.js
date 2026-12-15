@@ -958,6 +958,18 @@ function normalizeSketchAnalysis(parsed) {
     if (it.category !== 'sink') return;
     const segs = it.segments || [];
     it.src.segments = !segs.length ? 'none' : (segs.every(g => g.read) ? 'read' : 'guess');
+    // 칸에 코너가 있는데 모양을 '일자'로 답한 경우 → ㄱ자로 맞춘다 (2D·3D가 같은 모양을 그리도록)
+    const cornerSide = segs.length && segs[0].t === 'corner' ? 'L' : (segs.length && segs[segs.length - 1].t === 'corner' ? 'R' : null);
+    if (cornerSide && it.layout === 'I') {
+      const corner = cornerSide === 'L' ? segs[0] : segs[segs.length - 1];
+      it.layout = cornerSide;
+      it.src.layout = 'guess';
+      if (!it.sideLength) {
+        it.sideLength = it.d + corner.w;
+        it.src.sideLength = 'guess';
+      }
+      it.notes = (it.notes ? it.notes + ' / ' : '') + `AI가 일자로 답했지만 칸에 코너가 있어 ㄱ자(${cornerSide === 'L' ? '왼쪽' : '오른쪽'})로 맞춤`;
+    }
     const ups = it.upperSegments || [];
     it.src.upperSegments = !ups.length ? 'none' : (ups.every(g => g.read) ? 'read' : 'guess');
     if (ups.length) {
