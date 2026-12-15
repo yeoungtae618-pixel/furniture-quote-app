@@ -978,6 +978,9 @@
       const h = ranges(it[hoodSide[1]]).find(r => r.t === 'hood');
       if (c && h && (h.b <= c.a || h.a >= c.b)) out.push(`후드(${Math.round(h.a)}~${Math.round(h.b)})가 가스 칸(${Math.round(c.a)}~${Math.round(c.b)}) 위에 있지 않음`);
     }
+    const allLower = [...segs, ...(it.wingSegments || [])];
+    if (allLower.length && !allLower.some(g => g.t === 'sink')) out.push('개수대 칸이 없음 (싱크볼 칸을 골라 주세요)');
+    if (allLower.length && !allLower.some(g => g.t === 'cook') && (it.cooktopType || hoodSide)) out.push('가스/후드가 있는데 가스 칸이 없음 (화구 칸을 골라 주세요)');
     const unk = ['segments', 'upperSegments', 'wingSegments', 'wingUpperSegments'].reduce((a, k) => a + (it[k] || []).filter(g => g.t === 'unknown').length, 0);
     if (unk) out.push(`종류를 모르는 칸 ${unk}개 (노란 칸, 종류를 골라 주세요)`);
     if (it.hasUpper !== false && it.moldH) {
