@@ -741,292 +741,439 @@ function renderNestingCanvas(canvas, sheet, options = {}) {
 }
 
 /**
- * 6. UI 이벤트 연동 및 초기화 함수
+ * 6. 화면 입력 · 산출표 · 초기화
+ *  - 입력칸은 data-fx="상태키" 로 연결
+ *  - 단가(PRICE_KEYS)는 기기에 저장되고, 초기화해도 유지
+ *  - 초기화/비우기 후 10초 동안 되돌리기 가능
  */
+const PRICE_KEYS = ['countertopPricePerM', 'doorPricePerPiece', 'closetInstallCostPerJa', 'closetSlidingExtraPerJa', 'rawBoardPrice', 'doorPurchasePrice'];
+const PRICE_DEFAULTS = { countertopPricePerM: 220000, doorPricePerPiece: 35000, closetInstallCostPerJa: 20000, closetSlidingExtraPerJa: 20000, rawBoardPrice: 50000, doorPurchasePrice: 20000 };
+const PRICE_STORE = 'woodpecker.formulaPrices';
+const AUTO_KEYS = ['countertopM', 'doorCount'];
+
+const BLANK_GROUPS = {
+  sink: { sinkShape: 'I', sinkMainW: 0, sinkSubW: 0, sinkSub2W: 0, hasUpper: true, sinkEpCount: 0, moldingCount: 0, plinthCount: 0 },
+  tall: { tallW: 0, tallEpCount: 0 },
+  closet: { closetW: 0, shoeW: 0, closetIsSliding: false },
+  finish: { hasCountertop: true, countertopM: null, doorCount: null }
+};
+const GROUP_NAMES = { sink: '씽크대', tall: '키큰장', closet: '붙박이장·신발장', finish: '상판·문짝' };
+
+function blankJob() {
+  return Object.assign({}, BLANK_GROUPS.sink, BLANK_GROUPS.tall, BLANK_GROUPS.closet, BLANK_GROUPS.finish);
+}
+
+function loadPrices() {
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem(PRICE_STORE) || '{}') || {}; } catch (e) { saved = {}; }
+  const out = {};
+  PRICE_KEYS.forEach(k => { out[k] = Number(saved[k]) > 0 ? Number(saved[k]) : PRICE_DEFAULTS[k]; });
+  return out;
+}
+
+function savePrices() {
+  const out = {};
+  PRICE_KEYS.forEach(k => { out[k] = currentFormulaState[k]; });
+  try { localStorage.setItem(PRICE_STORE, JSON.stringify(out)); } catch (e) { /* 저장 불가 환경 무시 */ }
+}
+
+function jobOnly(obj) {
+  const out = { ...obj };
+  PRICE_KEYS.forEach(k => delete out[k]);
+  return out;
+}
+
+const fxView = () => document.getElementById('view-formula');
+const fxMan = (n) => (n % 10000 === 0 ? `${n / 10000}만` : n.toLocaleString());
+const fxWon = (n) => `${Math.round(n).toLocaleString()}원`;
+const fxNum = (n, d) => Number(n.toFixed(d)).toString();
+
+/* 되돌리기 */
+let fxUndoSnapshot = null;
+let fxUndoTimer = null;
+
+function rememberForUndo(message) {
+  fxUndoSnapshot = { ...currentFormulaState };
+  const bar = document.getElementById('fx-undo');
+  const text = document.getElementById('fx-undo-text');
+  if (!bar) return;
+  text.textContent = message;
+  bar.hidden = false;
+  clearTimeout(fxUndoTimer);
+  fxUndoTimer = setTimeout(() => { bar.hidden = true; fxUndoSnapshot = null; }, 10000);
+}
+
+function undoLastClear() {
+  if (!fxUndoSnapshot) return;
+  currentFormulaState = fxUndoSnapshot;
+  fxUndoSnapshot = null;
+  clearTimeout(fxUndoTimer);
+  const bar = document.getElementById('fx-undo');
+  if (bar) bar.hidden = true;
+  renderFormulaInputs(true);
+  updateFormulaSimulation();
+  if (typeof showToast === 'function') showToast('되돌렸습니다.');
+}
 
 /**
- * 6-1. 공장 산출식 전체 입력값 초기화
+ * 6-1. 공장 산출식 전체 초기화 (단가는 유지)
  */
 function resetFormulaState() {
-  currentFormulaState = {
-    sinkShape: 'I',
-    sinkMainW: 0,
-    sinkSubW: 0,
-    sinkSub2W: 0,
-    hasUpper: false,
-    sinkEpCount: 0,
-    moldingCount: 0,
-    plinthCount: 0,
-    tallW: 0,
-    tallEpCount: 0,
-    closetW: 0,
-    closetInstallCostPerJa: 20000,
-    closetIsSliding: false,
-    closetSlidingExtraPerJa: 20000,
-    shoeW: 0,
-    hasCountertop: false,
-    countertopM: 0,
-    countertopPricePerM: 220000,
-    doorCount: 0,
-    doorPricePerPiece: 35000,
-    rawBoardPrice: 50000,
-    doorPurchasePrice: 20000
-  };
-
-  const setVal = (id, val) => {
-    const el = document.getElementById(id);
-    if (el) el.value = val;
-  };
-
-  setVal('formula-sink-shape', 'I');
-  setVal('formula-sink-main-w', 0);
-  setVal('formula-sink-sub-w', 0);
-  setVal('formula-sink-sub2-w', 0);
-  setVal('formula-sink-ep', 0);
-  setVal('formula-molding-count', 0);
-  setVal('formula-plinth-count', 0);
-  setVal('formula-tall-w', 0);
-  setVal('formula-tall-ep', 0);
-  setVal('formula-closet-w', 0);
-  setVal('formula-closet-install-price', 20000);
-  setVal('formula-closet-sliding-extra', 20000);
-  setVal('formula-shoe-w', 0);
-  setVal('formula-rawboard-price', 50000);
-  setVal('formula-countertop-price', 220000);
-  setVal('formula-door-price', 35000);
-  setVal('formula-countertop-m', '0.00');
-  setVal('formula-door-count', '0');
-
-  const upperCheck = document.getElementById('formula-has-upper');
-  if (upperCheck) upperCheck.checked = false;
-
-  const ctCheck = document.getElementById('formula-has-countertop');
-  if (ctCheck) ctCheck.checked = false;
-
-  const slidingCheck = document.getElementById('formula-closet-is-sliding');
-  if (slidingCheck) slidingCheck.checked = false;
-
-  const subBox = document.getElementById('box-formula-sub-w');
-  const sub2Box = document.getElementById('box-formula-sub2-w');
-  if (subBox) subBox.style.display = 'none';
-  if (sub2Box) sub2Box.style.display = 'none';
-
-  const slidingExtraBox = document.getElementById('box-closet-sliding-extra');
-  if (slidingExtraBox) slidingExtraBox.style.display = 'none';
-
+  rememberForUndo('전체를 비웠습니다.');
+  currentFormulaState = { ...currentFormulaState, ...blankJob() };
   currentActiveSheetIndex = 0;
+  renderFormulaInputs(true);
   updateFormulaSimulation();
+  const first = fxView()?.querySelector('[data-fx="sinkMainW"]');
+  if (first) first.focus();
+}
 
-  if (typeof showToast === 'function') {
-    showToast('초기화했습니다.');
+function clearFormulaGroup(group) {
+  if (!BLANK_GROUPS[group]) return;
+  rememberForUndo(group === 'finish' ? '상판·문짝을 자동 계산으로 돌렸습니다.' : `${GROUP_NAMES[group]}을(를) 비웠습니다.`);
+  currentFormulaState = { ...currentFormulaState, ...BLANK_GROUPS[group] };
+  renderFormulaInputs(true);
+  updateFormulaSimulation();
+}
+
+/* 상태 → 입력칸 반영 (지금 입력 중인 칸은 건드리지 않음) */
+function renderFormulaInputs(force) {
+  const view = fxView();
+  if (!view) return;
+  const st = currentFormulaState;
+  const auto = calculateStandardFormula(st);
+
+  view.querySelectorAll('[data-fx]').forEach(el => {
+    if (!force && document.activeElement === el) return;
+    const key = el.dataset.fx;
+    const v = st[key];
+    if (el.dataset.autoField) {
+      el.value = (v === null || v === undefined) ? '' : v;
+      el.placeholder = key === 'countertopM' ? fxNum(auto.countertopM, 2) : String(auto.autoCalculatedDoors);
+    } else if (PRICE_KEYS.includes(key)) {
+      el.value = v;
+    } else {
+      el.value = v ? v : '';
+    }
+  });
+
+  view.querySelectorAll('[data-fx-check]').forEach(el => { el.checked = !!st[el.dataset.fxCheck]; });
+  view.querySelectorAll('#fx-sink-shape [data-shape]').forEach(b => b.classList.toggle('on', b.dataset.shape === st.sinkShape));
+  view.querySelectorAll('[data-show]').forEach(box => { box.style.display = box.dataset.show.split(',').includes(st.sinkShape) ? '' : 'none'; });
+
+  view.querySelectorAll('[data-hint]').forEach(h => {
+    const mm = st[h.dataset.hint] || 0;
+    if (!mm) { h.textContent = ''; return; }
+    h.textContent = (h.dataset.hint === 'closetW' || h.dataset.hint === 'shoeW') ? `= ${fxNum(mm / 300, 1)}자` : `= ${fxNum(mm / 1000, 2)}m`;
+  });
+
+  view.querySelectorAll('[data-auto]').forEach(b => {
+    const isAuto = st[b.dataset.auto] === null || st[b.dataset.auto] === undefined;
+    b.textContent = isAuto ? '자동' : '직접 입력 · 자동으로';
+    b.classList.toggle('manual', !isAuto);
+  });
+
+  const ct = view.querySelector('[data-fx="countertopM"]');
+  if (ct) ct.disabled = !st.hasCountertop;
+}
+
+/* 산출표 */
+function formulaSheetRows(q) {
+  const st = currentFormulaState;
+  return [
+    ['씽크대 하부장', `${fxNum(q.lowerM, 2)}m × 25만`, q.lowerCost],
+    ['씽크대 상부장', `${fxNum(q.upperM, 2)}m × 25만`, q.upperCost],
+    ['EP 측면마감', `${q.epCount}장 × 5만`, q.epCost],
+    ['몰딩', `${q.moldingCount}개 × 5만`, q.moldingCost],
+    ['걸레받이', `${q.plinthCount}개 × 3만`, q.plinthCost],
+    ['키큰장', `${fxNum(q.tallM, 2)}m × 25만`, q.tallBaseCost],
+    ['키큰장 EP', `${q.tallEpCount}장 × 10만`, q.tallEpCost],
+    ['붙박이장', `${fxNum(q.closetJa, 1)}자 × 12만`, q.closetCost],
+    ['슬라이딩 도어 추가', `${fxNum(q.closetJa, 1)}자 × ${fxMan(q.closetSlidingExtraPerJa)}`, q.closetSlidingCost],
+    ['신발장', `${fxNum(q.shoeJa, 1)}자 × 12만`, q.shoeCost],
+    ['상판', `${fxNum(q.countertopM, 2)}m × ${fxMan(q.countertopPricePerM)}`, q.countertopCost],
+    ['문짝', `${q.doorCount}개 × ${fxMan(q.doorPricePerPiece)}`, q.doorCost],
+    ['시공비 (일반 가구)', `${fxNum(q.generalFurnitureM, 2)}m × ${fxMan(st.installCostPerM || 50000)}`, q.generalInstallCost],
+    ['시공비 (붙박이장)', `${fxNum(q.closetJa, 1)}자 × ${fxMan(q.closetInstallCostPerJa)}`, q.closetInstallCost]
+  ].filter(r => r[2] > 0);
+}
+
+/* 지금 산출표를 가견적 자료로 (고객 저장 · 링크 · PNG · PDF 공용) */
+function roughQuoteData() {
+  const q = calculateStandardFormula(currentFormulaState);
+  const app = window.woodpeckerApp;
+  const settings = (app && app.getSettings && app.getSettings()) || {};
+  const cust = (app && app.linkedCustomer && app.linkedCustomer()) || null;
+  const d = new Date();
+  return {
+    company: { name: settings.companyName || '', phone: settings.companyPhone || '', address: settings.companyAddress || '' },
+    customer: cust ? { name: cust.customer.name, phone: cust.customer.phone, address: cust.customer.address } : { name: '', phone: '', address: '' },
+    date: `${d.getFullYear()}. ${d.getMonth() + 1}. ${d.getDate()}.`,
+    rows: formulaSheetRows(q),
+    supply: q.supplyTotal,
+    vat: q.vat,
+    grand: q.grandTotal
+  };
+}
+
+function renderFormulaSheet(q) {
+  const rows = formulaSheetRows(q);
+
+  const body = document.getElementById('fx-sheet-body');
+  if (body) {
+    body.innerHTML = rows.map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td><td>${fxWon(r[2])}</td></tr>`).join('');
   }
+  const empty = document.getElementById('fx-sheet-empty');
+  if (empty) empty.style.display = rows.length ? 'none' : '';
+
+  const setText = (id, txt) => { const el = document.getElementById(id); if (el) el.textContent = txt; };
+  setText('std-supply-total', fxWon(q.supplyTotal));
+  setText('std-vat-amount', fxWon(q.vat));
+  setText('std-grand-total', fxWon(q.grandTotal));
+  setText('fx-mobile-total-value', fxWon(q.grandTotal));
 }
 
 let formulaReady = false;
 
 function initFormulaEngine() {
-  const container = document.getElementById('view-formula');
-  if (!container) return;
+  const view = fxView();
+  if (!view) return;
   // 화면을 다시 열 때는 입력값을 유지하고 다시 그리기만 한다
   if (formulaReady) {
+    refreshRoughSend();
+    renderFormulaInputs(true);
     updateFormulaSimulation();
     return;
   }
   formulaReady = true;
+  currentFormulaState = { ...currentFormulaState, ...blankJob(), ...loadPrices() };
 
-  const bindInput = (id, key, parser = parseInt) => {
-    const el = document.getElementById(id);
-    if (el) {
-      el.addEventListener('input', (e) => {
-        currentFormulaState[key] = parser(e.target.value) || 0;
-        updateFormulaSimulation();
-      });
-      el.addEventListener('change', (e) => {
-        currentFormulaState[key] = parser(e.target.value) || 0;
-        updateFormulaSimulation();
-      });
-    }
-  };
+  const inputs = () => Array.from(view.querySelectorAll('input[data-fx]')).filter(el => !el.disabled && el.offsetParent !== null);
 
-  bindInput('formula-sink-shape', 'sinkShape', v => v);
-  bindInput('formula-sink-main-w', 'sinkMainW');
-  bindInput('formula-sink-sub-w', 'sinkSubW');
-  bindInput('formula-sink-sub2-w', 'sinkSub2W');
-  bindInput('formula-sink-ep', 'sinkEpCount');
-  bindInput('formula-molding-count', 'moldingCount');
-  bindInput('formula-plinth-count', 'plinthCount');
-  bindInput('formula-tall-w', 'tallW');
-  bindInput('formula-tall-ep', 'tallEpCount');
-  bindInput('formula-closet-w', 'closetW');
-  bindInput('formula-shoe-w', 'shoeW');
-  bindInput('formula-rawboard-price', 'rawBoardPrice');
-
-  bindInput('formula-closet-install-price', 'closetInstallCostPerJa', parseInt);
-  bindInput('formula-closet-sliding-extra', 'closetSlidingExtraPerJa', parseInt);
-
-  bindInput('formula-countertop-m', 'countertopM', parseFloat);
-  bindInput('formula-countertop-price', 'countertopPricePerM', parseInt);
-  bindInput('formula-door-count', 'doorCount', parseInt);
-  bindInput('formula-door-price', 'doorPricePerPiece', parseInt);
-
-  const upperCheck = document.getElementById('formula-has-upper');
-  if (upperCheck) {
-    upperCheck.addEventListener('change', (e) => {
-      currentFormulaState.hasUpper = e.target.checked;
-      updateFormulaSimulation();
-    });
-  }
-
-  const countertopCheck = document.getElementById('formula-has-countertop');
-  if (countertopCheck) {
-    countertopCheck.addEventListener('change', (e) => {
-      currentFormulaState.hasCountertop = e.target.checked;
-      updateFormulaSimulation();
-    });
-  }
-
-  const slidingCheck = document.getElementById('formula-closet-is-sliding');
-  if (slidingCheck) {
-    slidingCheck.addEventListener('change', (e) => {
-      currentFormulaState.closetIsSliding = e.target.checked;
-      updateFormulaSimulation();
-    });
-  }
-
-  const btnResetDoor600 = document.getElementById('btn-reset-door-600');
-  if (btnResetDoor600) {
-    btnResetDoor600.addEventListener('click', () => {
-      currentFormulaState.doorCount = null;
-      updateFormulaSimulation();
-      if (typeof showToast === 'function') showToast('문짝 수량 재계산');
-    });
-  }
-
-  const btnResetCountertopM = document.getElementById('btn-reset-countertop-m');
-  if (btnResetCountertopM) {
-    btnResetCountertopM.addEventListener('click', () => {
-      currentFormulaState.countertopM = null;
-      updateFormulaSimulation();
-      if (typeof showToast === 'function') showToast('상판 길이 맞춤');
-    });
-  }
-
-  document.querySelectorAll('[data-formula-preset]').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const pKey = btn.dataset.formulaPreset;
-      if (FORMULA_PRESETS[pKey]) {
-        applyFormulaPreset(FORMULA_PRESETS[pKey]);
+  view.querySelectorAll('input[data-fx]').forEach(el => {
+    const key = el.dataset.fx;
+    const isPrice = PRICE_KEYS.includes(key);
+    el.addEventListener('input', () => {
+      const raw = el.value.trim();
+      if (el.dataset.autoField) {
+        currentFormulaState[key] = raw === '' ? null : Math.max(0, parseFloat(raw) || 0);
+      } else if (isPrice) {
+        if (raw === '') return;
+        currentFormulaState[key] = Math.max(0, parseInt(raw, 10) || 0);
+        savePrices();
+      } else {
+        currentFormulaState[key] = Math.max(0, parseInt(raw, 10) || 0);
       }
+      updateFormulaSimulation();
+    });
+    el.addEventListener('focus', () => el.select());
+    el.addEventListener('blur', () => {
+      if (isPrice && el.value.trim() === '') {
+        currentFormulaState[key] = PRICE_DEFAULTS[key];
+        savePrices();
+        updateFormulaSimulation();
+      }
+      renderFormulaInputs(false);
+    });
+    // Enter → 다음 칸
+    el.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      const list = inputs();
+      const next = list[list.indexOf(el) + 1];
+      if (next) next.focus(); else el.blur();
     });
   });
 
-  // 초기화 버튼 이벤트 바인딩
-  const handleResetFormula = () => {
-    if (confirm('입력값을 모두 지울까요?')) {
-      resetFormulaState();
-    }
-  };
+  view.querySelectorAll('[data-fx-check]').forEach(el => {
+    el.addEventListener('change', () => {
+      currentFormulaState[el.dataset.fxCheck] = el.checked;
+      renderFormulaInputs(false);
+      updateFormulaSimulation();
+    });
+  });
 
-  const btnResetFormula = document.getElementById('btn-reset-formula');
-  if (btnResetFormula) {
-    btnResetFormula.addEventListener('click', handleResetFormula);
+  view.querySelectorAll('#fx-sink-shape [data-shape]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      currentFormulaState.sinkShape = btn.dataset.shape;
+      renderFormulaInputs(false);
+      updateFormulaSimulation();
+    });
+  });
+
+  view.querySelectorAll('.fx-step [data-step]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const input = btn.parentElement.querySelector('input[data-fx]');
+      const key = input.dataset.fx;
+      currentFormulaState[key] = Math.max(0, (currentFormulaState[key] || 0) + Number(btn.dataset.step));
+      renderFormulaInputs(true);
+      updateFormulaSimulation();
+    });
+  });
+
+  view.querySelectorAll('[data-auto]').forEach(b => {
+    b.addEventListener('click', (e) => {
+      e.preventDefault();
+      currentFormulaState[b.dataset.auto] = null;
+      renderFormulaInputs(true);
+      updateFormulaSimulation();
+    });
+  });
+
+  view.querySelectorAll('[data-fx-clear]').forEach(b => b.addEventListener('click', () => clearFormulaGroup(b.dataset.fxClear)));
+
+  const preset = document.getElementById('fx-preset');
+  if (preset) {
+    preset.addEventListener('change', () => {
+      const p = FORMULA_PRESETS[preset.value];
+      if (p) {
+        rememberForUndo('예시 값을 넣었습니다.');
+        applyFormulaPreset(p);
+      }
+      preset.value = '';
+    });
   }
 
-  const btnResetFormulaCard = document.getElementById('btn-reset-formula-card');
-  if (btnResetFormulaCard) {
-    btnResetFormulaCard.addEventListener('click', handleResetFormula);
-  }
+  const btnReset = document.getElementById('btn-reset-formula');
+  if (btnReset) btnReset.addEventListener('click', resetFormulaState);
+
+  const btnUndo = document.getElementById('fx-undo-btn');
+  if (btnUndo) btnUndo.addEventListener('click', undoLastClear);
 
   const btnSyncStudio = document.getElementById('btn-sync-formula-from-studio');
-  if (btnSyncStudio) {
-    btnSyncStudio.addEventListener('click', syncFormulaFromCurrentStudio);
+  if (btnSyncStudio) btnSyncStudio.addEventListener('click', syncFormulaFromCurrentStudio);
+
+  const mobileTotal = document.getElementById('fx-mobile-total');
+  if (mobileTotal) {
+    mobileTotal.addEventListener('click', () => document.getElementById('fx-sheet')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
   }
 
-  const btnPrevSheet = document.getElementById('btn-prev-raw-sheet');
-  const btnNextSheet = document.getElementById('btn-next-raw-sheet');
-  if (btnPrevSheet) {
-    btnPrevSheet.addEventListener('click', () => {
-      if (!currentNestingResult) return;
-      if (currentActiveSheetIndex > 0) {
-        currentActiveSheetIndex--;
-        updateNestingCanvasView();
-      }
-    });
-  }
-  if (btnNextSheet) {
-    btnNextSheet.addEventListener('click', () => {
-      if (!currentNestingResult) return;
-      if (currentActiveSheetIndex < currentNestingResult.sheets.length - 1) {
-        currentActiveSheetIndex++;
-        updateNestingCanvasView();
-      }
-    });
-  }
+  bindRoughSend();
+  renderFormulaInputs(true);
+  updateFormulaSimulation();
+}
 
-  window.addEventListener('resize', () => {
-    if (document.getElementById('view-formula')?.style.display !== 'none') {
-      updateNestingCanvasView();
-    }
+/* 가견적 보내기: 링크(문자/복사) · PDF · PNG */
+function roughLink() {
+  const id = window.state && window.state.editingQuoteId;
+  return id ? `${location.origin}/rough.html?id=${encodeURIComponent(id)}` : '';
+}
+
+function refreshRoughSend() {
+  const cust = window.woodpeckerApp && window.woodpeckerApp.linkedCustomer && window.woodpeckerApp.linkedCustomer();
+  const who = document.getElementById('fx-send-who');
+  const note = document.getElementById('fx-send-note');
+  const linked = !!(cust && window.state && window.state.editingQuoteId);
+  if (who) who.textContent = linked ? `${cust.customer.name} 고객에 자동 저장 중` : '고객을 고르면 자동 저장돼요';
+  if (note) note.textContent = linked ? (cust.customer.phone ? `문자는 ${cust.customer.phone} 으로 갑니다.` : '고객 휴대전화가 없어 문자는 못 보내요. 링크 복사를 쓰세요.') : '링크는 위에서 고객을 고른 뒤 보낼 수 있어요.';
+  ['fx-send-sms', 'fx-send-copy'].forEach(id => { const b = document.getElementById(id); if (b) b.disabled = !linked; });
+  const sms = document.getElementById('fx-send-sms');
+  if (sms && linked && !cust.customer.phone) sms.disabled = true;
+}
+
+function bindRoughSend() {
+  const toast = (m) => typeof showToast === 'function' && showToast(m);
+  const needRows = () => {
+    if (calculateStandardFormula(currentFormulaState).supplyTotal > 0) return true;
+    toast('산출표에 치수를 먼저 넣어주세요.');
+    return false;
+  };
+  const byId = (id) => document.getElementById(id);
+  if (byId('fx-send-png')) byId('fx-send-png').onclick = () => { if (needRows()) window.RoughQuote.savePng(roughQuoteData()); };
+  if (byId('fx-send-pdf')) byId('fx-send-pdf').onclick = () => { if (needRows()) window.RoughQuote.savePdf(roughQuoteData()); };
+  if (byId('fx-send-copy')) byId('fx-send-copy').onclick = async () => {
+    if (!needRows()) return;
+    try {
+      await saveRoughNow();
+      const link = roughLink();
+      try { await navigator.clipboard.writeText(link); toast('링크를 복사했습니다.'); } catch (e) { prompt('아래 링크를 복사하세요.', link); }
+    } catch (err) { alert(err.message); }
+  };
+  if (byId('fx-send-sms')) byId('fx-send-sms').onclick = async () => {
+    if (!needRows()) return;
+    const cust = window.woodpeckerApp.linkedCustomer();
+    if (!cust || !cust.customer.phone) return;
+    const data = roughQuoteData();
+    const company = data.company.name || '';
+    const text = `[${company}] ${cust.customer.name}님 가견적입니다.\n합계 ${data.grand.toLocaleString()}원 (VAT 포함)\n${roughLink()}`;
+    if (!confirm(`${cust.customer.phone} 으로 아래 문자를 보낼까요?\n\n${text}`)) return;
+    try {
+      await saveRoughNow();
+      const res = await window.woodpeckerApp.sendSms(cust.customer.phone, text);
+      alert(res.success ? '문자 발송이 접수되었습니다.' : (res.message || '문자 발송 실패'));
+    } catch (err) { alert(err.message); }
+  };
+  refreshRoughSend();
+}
+
+/* 연결된 고객에 산출표 자동 저장 */
+let roughSaveTimer = null;
+let roughSavedKey = '';
+let roughSaveQuiet = false;
+
+function roughPayload() {
+  const data = roughQuoteData();
+  return { formula: jobOnly(currentFormulaState), sheet: { rows: data.rows, supply: data.supply, vat: data.vat, grand: data.grand } };
+}
+
+async function saveRoughNow() {
+  clearTimeout(roughSaveTimer);
+  const id = window.state && window.state.editingQuoteId;
+  if (!id) return false;
+  const payload = roughPayload();
+  const key = id + JSON.stringify(payload.formula);
+  if (key === roughSavedKey) return true;
+  const res = await fetch('/api/quotes/' + id, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ rough: { ...payload, savedAt: new Date().toISOString() } })
   });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok || !json.success) throw new Error(json.message || '산출표 저장 실패');
+  roughSavedKey = key;
+  if (window.woodpeckerApp && window.woodpeckerApp.rememberQuote) window.woodpeckerApp.rememberQuote(json.quote);
+  return true;
+}
 
-  applyFormulaPreset(FORMULA_PRESETS.preset34);
+function scheduleRoughSave() {
+  if (roughSaveQuiet || !window.state || !window.state.editingQuoteId) return;
+  clearTimeout(roughSaveTimer);
+  roughSaveTimer = setTimeout(() => {
+    saveRoughNow().catch(err => { if (typeof showToast === 'function') showToast(err.message); });
+  }, 1200);
 }
 
 window.formulaDraft = {
   get: () => (formulaReady ? { ...currentFormulaState } : null),
+  // 고객을 고르면 그 고객의 산출표로 바꾸기 (없으면 빈 산출표)
+  load(saved, quoteId) {
+    initFormulaEngine();
+    roughSaveQuiet = true;
+    currentFormulaState = { ...currentFormulaState, ...blankJob(), ...jobOnly(saved || {}) };
+    renderFormulaInputs(true);
+    updateFormulaSimulation();
+    roughSaveQuiet = false;
+    roughSavedKey = quoteId ? quoteId + JSON.stringify(jobOnly(currentFormulaState)) : '';
+    refreshRoughSend();
+    if (document.getElementById('view-cost')?.style.display !== 'none' && costReady) updateCostView();
+  },
   set(saved) {
     initFormulaEngine();
-    applyFormulaPreset(saved);
-    currentFormulaState.countertopM = saved.countertopM;
-    currentFormulaState.doorCount = saved.doorCount;
+    currentFormulaState = { ...currentFormulaState, ...blankJob(), ...jobOnly(saved) };
+    renderFormulaInputs(true);
     updateFormulaSimulation();
   }
 };
 
 /**
- * 프리셋 적용
+ * 예시 / 스케치 / 도면 값 넣기 (단가는 지금 값 유지, 상판·문짝은 자동)
  */
 function applyFormulaPreset(preset) {
-  currentFormulaState = { ...currentFormulaState, ...preset };
+  if (!formulaReady) initFormulaEngine();
+  currentFormulaState = { ...currentFormulaState, ...blankJob(), ...jobOnly(preset) };
   currentFormulaState.countertopM = null;
   currentFormulaState.doorCount = null;
-
-  const setVal = (id, val) => {
-    const el = document.getElementById(id);
-    if (el) el.value = val;
-  };
-
-  setVal('formula-sink-shape', currentFormulaState.sinkShape);
-  setVal('formula-sink-main-w', currentFormulaState.sinkMainW);
-  setVal('formula-sink-sub-w', currentFormulaState.sinkSubW || 0);
-  setVal('formula-sink-sub2-w', currentFormulaState.sinkSub2W || 0);
-  setVal('formula-sink-ep', currentFormulaState.sinkEpCount);
-  setVal('formula-molding-count', currentFormulaState.moldingCount);
-  setVal('formula-plinth-count', currentFormulaState.plinthCount);
-  setVal('formula-tall-w', currentFormulaState.tallW);
-  setVal('formula-tall-ep', currentFormulaState.tallEpCount);
-  setVal('formula-closet-w', currentFormulaState.closetW);
-  setVal('formula-closet-install-price', currentFormulaState.closetInstallCostPerJa || 20000);
-  setVal('formula-closet-sliding-extra', currentFormulaState.closetSlidingExtraPerJa || 20000);
-  setVal('formula-shoe-w', currentFormulaState.shoeW);
-  setVal('formula-rawboard-price', currentFormulaState.rawBoardPrice || 50000); // 5만원 기본
-  setVal('formula-countertop-price', currentFormulaState.countertopPricePerM || 220000);
-  setVal('formula-door-price', currentFormulaState.doorPricePerPiece || 35000);
-
-  const upperCheck = document.getElementById('formula-has-upper');
-  if (upperCheck) upperCheck.checked = !!currentFormulaState.hasUpper;
-
-  const ctCheck = document.getElementById('formula-has-countertop');
-  if (ctCheck) ctCheck.checked = currentFormulaState.hasCountertop !== false;
-
-  const slidingCheck = document.getElementById('formula-closet-is-sliding');
-  if (slidingCheck) slidingCheck.checked = !!currentFormulaState.closetIsSliding;
-
-  const subBox = document.getElementById('box-formula-sub-w');
-  const sub2Box = document.getElementById('box-formula-sub2-w');
-  if (subBox) subBox.style.display = (currentFormulaState.sinkShape !== 'I') ? 'block' : 'none';
-  if (sub2Box) sub2Box.style.display = (currentFormulaState.sinkShape === 'U') ? 'block' : 'none';
-
+  renderFormulaInputs(true);
   updateFormulaSimulation();
 }
 
@@ -1040,7 +1187,6 @@ function syncFormulaFromCurrentStudio() {
   }
 
   let closetW = 0;
-  let closetIsSliding = false;
   let shoeW = 0;
   let sinkShape = 'I';
   let sinkMainW = 0;
@@ -1069,145 +1215,141 @@ function syncFormulaFromCurrentStudio() {
     }
   });
 
-  currentFormulaState.sinkShape = sinkShape;
-  currentFormulaState.sinkMainW = sinkMainW;
-  currentFormulaState.sinkSubW = sinkSubW;
-  currentFormulaState.sinkSub2W = sinkSub2W;
-  currentFormulaState.hasUpper = hasUpper;
-  currentFormulaState.closetW = closetW;
-  currentFormulaState.closetIsSliding = closetIsSliding;
-  currentFormulaState.shoeW = shoeW;
-  currentFormulaState.tallW = tallW;
-  currentFormulaState.hasCountertop = sinkMainW > 0;
-
-  applyFormulaPreset(currentFormulaState);
-  if (typeof showToast === 'function') showToast('도면 치수를 불러왔습니다.');
+  rememberForUndo('도면 치수를 불러왔습니다.');
+  // EP·몰딩·걸레받이 수량은 지금 입력값 유지
+  const keep = { sinkEpCount: currentFormulaState.sinkEpCount, moldingCount: currentFormulaState.moldingCount, plinthCount: currentFormulaState.plinthCount, tallEpCount: currentFormulaState.tallEpCount };
+  applyFormulaPreset({ ...keep, sinkShape, sinkMainW, sinkSubW, sinkSub2W, hasUpper, closetW, shoeW, tallW, closetIsSliding: false, hasCountertop: sinkMainW > 0 });
 }
 
 /**
- * 실시간 시뮬레이션 계산 및 결과 UI 업데이트
+ * 실시간 계산 → 산출표 갱신
  */
 function updateFormulaSimulation() {
-  const subBox = document.getElementById('box-formula-sub-w');
-  const sub2Box = document.getElementById('box-formula-sub2-w');
-  if (subBox) subBox.style.display = (currentFormulaState.sinkShape !== 'I') ? 'block' : 'none';
-  if (sub2Box) sub2Box.style.display = (currentFormulaState.sinkShape === 'U') ? 'block' : 'none';
-
-  const slidingExtraBox = document.getElementById('box-closet-sliding-extra');
-  if (slidingExtraBox) {
-    slidingExtraBox.style.display = currentFormulaState.closetIsSliding ? 'block' : 'none';
-  }
-
-  // 1. 표준 산출식 계산
   const stdQuote = calculateStandardFormula(currentFormulaState);
+  renderFormulaSheet(stdQuote);
+  scheduleRoughSave();
+  // 자동 계산 칸의 안내값(placeholder)과 힌트 갱신
+  renderFormulaInputs(false);
+}
 
-  const ctInput = document.getElementById('formula-countertop-m');
-  if (ctInput && document.activeElement !== ctInput) {
-    ctInput.value = stdQuote.countertopM.toFixed(2);
+
+
+/**
+ * 7. 원가 화면 (원가·마진 + 원장 재단 배치) - 산출표 입력값 기준
+ */
+let costReady = false;
+
+function initCostView() {
+  initFormulaEngine();
+  const view = document.getElementById('view-cost');
+  if (!view) return;
+  if (!costReady) {
+    costReady = true;
+    view.querySelectorAll('[data-cost-price]').forEach(el => {
+      const key = el.dataset.costPrice;
+      el.addEventListener('focus', () => el.select());
+      el.addEventListener('input', () => {
+        if (el.value.trim() === '') return;
+        currentFormulaState[key] = Math.max(0, parseInt(el.value, 10) || 0);
+        savePrices();
+        updateCostView();
+      });
+      el.addEventListener('blur', () => {
+        if (el.value.trim() === '') {
+          currentFormulaState[key] = PRICE_DEFAULTS[key];
+          savePrices();
+          updateCostView();
+        }
+      });
+    });
+    view.querySelectorAll('[data-goto-view]').forEach(b => b.addEventListener('click', () => window.switchView && window.switchView(b.dataset.gotoView)));
+    const prev = document.getElementById('btn-prev-raw-sheet');
+    const next = document.getElementById('btn-next-raw-sheet');
+    if (prev) prev.addEventListener('click', () => {
+      if (currentNestingResult && currentActiveSheetIndex > 0) { currentActiveSheetIndex--; updateNestingCanvasView(); }
+    });
+    if (next) next.addEventListener('click', () => {
+      if (currentNestingResult && currentActiveSheetIndex < currentNestingResult.sheets.length - 1) { currentActiveSheetIndex++; updateNestingCanvasView(); }
+    });
+    window.addEventListener('resize', () => {
+      if (view.style.display !== 'none') updateNestingCanvasView();
+    });
   }
+  view.querySelectorAll('[data-cost-price]').forEach(el => {
+    if (document.activeElement !== el) el.value = currentFormulaState[el.dataset.costPrice];
+  });
+  currentActiveSheetIndex = 0;
+  updateCostView();
+}
 
-  const doorInput = document.getElementById('formula-door-count');
-  if (doorInput && document.activeElement !== doorInput) {
-    doorInput.value = stdQuote.doorCount;
-  }
+function updateCostView() {
+  const st = currentFormulaState;
+  const q = calculateStandardFormula(st);
+  const parts = generateFurnitureParts(st);
+  const nest = nestPartsOnRawBoards(parts, RAW_BOARD_WIDTH, RAW_BOARD_HEIGHT, SAW_KERF);
+  currentNestingResult = nest;
+  const c = calculateRawBoardCostComparison(q, nest, st);
+  const hasJob = q.supplyTotal > 0;
 
-  // 2. 순수 가구 몸통(Carcase) 부재 리스트 및 2220x2440 원장 네스팅
-  const parts = generateFurnitureParts(currentFormulaState);
-  const nestingResult = nestPartsOnRawBoards(parts, RAW_BOARD_WIDTH, RAW_BOARD_HEIGHT, SAW_KERF);
-  currentNestingResult = nestingResult;
+  const setText = (id, txt) => { const el = document.getElementById(id); if (el) el.textContent = txt; };
+  const rows = [
+    ['원장 자재', `${c.sheetCount}장 × ${fxMan(c.boardUnitCost)}`, c.totalBoardCost],
+    ['문짝 매입', `${q.doorCount}개 × ${fxMan(c.doorPurchasePrice)}`, c.doorPurchaseCost],
+    ['EP 매입', `${q.epCount + q.tallEpCount}장 × 2.5만`, c.epPurchaseCost],
+    ['몰딩·걸레받이 매입', `${q.moldingCount + q.plinthCount}개 × 1.5만`, c.moldingPurchaseCost],
+    ['재단·가공', `${c.sheetCount}장 × 2만`, c.cutProcessCost],
+    ['엣지', `${c.totalEdgeLenM}m × 800`, c.totalEdgeCost],
+    ['하드웨어·부자재', q.closetIsSliding ? '기본 15만 + 슬라이딩 6만' : '기본 15만', c.hardwareCost],
+    ['시공비', '산출표 시공비와 동일', c.installCost],
+    ['상판 매입', `${fxNum(q.countertopM, 2)}m × 13만`, c.countertopRawCost]
+  ].filter(r => r[2] > 0);
+  const body = document.getElementById('cost-body');
+  if (body) body.innerHTML = rows.map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td><td>${fxWon(r[2])}</td></tr>`).join('');
 
-  // 3. 원장 기준 원가 및 마진 비교 (문짝 2만/개 사입비, EP/몰딩 사입비 반영)
-  const comp = calculateRawBoardCostComparison(stdQuote, nestingResult, currentFormulaState);
+  const profit = `${c.profitAmount >= 0 ? '+' : ''}${fxWon(c.profitAmount)}`;
+  setText('cost-total', fxWon(c.rawManufactureCost));
+  setText('cost-supply', fxWon(q.supplyTotal));
+  setText('cost-profit', profit);
+  setText('cost-kpi-supply', fxWon(q.supplyTotal));
+  setText('cost-kpi-cost', fxWon(c.rawManufactureCost));
+  setText('cost-kpi-profit', profit);
+  setText('cost-kpi-rate', `${c.profitMarginPercent}%`);
+  setText('cost-kpi-sheets', `${c.sheetCount}장`);
+  setText('nesting-sheet-count', `${nest.sheetCount}장`);
+  setText('nesting-overall-yield', `${nest.overallYield}%`);
+  setText('nesting-scrap-rate', `${nest.overallScrapRate}%`);
+  setText('nesting-parts-count', `${parts.length}개`);
+  const empty = document.getElementById('cost-empty');
+  if (empty) empty.style.display = hasJob ? 'none' : '';
 
-  // 4. UI 텍스트 업데이트
-  const setText = (id, txt) => {
-    const el = document.getElementById(id);
-    if (el) el.innerText = txt;
-  };
-
-  // 표준 견적 행별 표시
-  setText('val-closet-calc', `${currentFormulaState.closetW}mm (${stdQuote.closetJa.toFixed(1)}자) → ${stdQuote.closetCost.toLocaleString()}원`);
-  setText('val-closet-sliding-calc', stdQuote.closetIsSliding ? 
-    `${stdQuote.closetJa.toFixed(1)}자 × ${stdQuote.closetSlidingExtraPerJa.toLocaleString()}원 = ${stdQuote.closetSlidingCost.toLocaleString()}원 (슬라이딩)` : 
-    '여닫이 도어 (추가비 없음, 0원)');
-  setText('val-shoe-calc', `${currentFormulaState.shoeW}mm (${stdQuote.shoeJa.toFixed(1)}자) → ${stdQuote.shoeCost.toLocaleString()}원`);
-  setText('val-sink-lower-calc', `실연장 ${stdQuote.lowerM.toFixed(2)}m (코너제외) → ${stdQuote.lowerCost.toLocaleString()}원`);
-  setText('val-sink-upper-calc', currentFormulaState.hasUpper ? `실연장 ${stdQuote.upperM.toFixed(2)}m → ${stdQuote.upperCost.toLocaleString()}원` : '상부장 없음 (0원)');
-  setText('val-ep-calc', `${stdQuote.epCount}장 × 5만원 = ${stdQuote.epCost.toLocaleString()}원`);
-  setText('val-molding-calc', `${stdQuote.moldingCount}개 × 5만원 = ${stdQuote.moldingCost.toLocaleString()}원`);
-  setText('val-plinth-calc', `${stdQuote.plinthCount}개 × 3만원 = ${stdQuote.plinthCost.toLocaleString()}원`);
-  setText('val-tall-calc', `${currentFormulaState.tallW}mm (${stdQuote.tallM.toFixed(2)}m) + EP ${stdQuote.tallEpCount}장 = ${stdQuote.tallCost.toLocaleString()}원`);
-  
-  // 시공비 분리 표시
-  setText('val-closet-install-calc', `${stdQuote.closetJa.toFixed(1)}자 × ${stdQuote.closetInstallCostPerJa.toLocaleString()}원 = ${stdQuote.closetInstallCost.toLocaleString()}원`);
-  setText('val-install-calc', `일반 가구 ${stdQuote.generalFurnitureM.toFixed(2)}m × 5만원 = ${stdQuote.generalInstallCost.toLocaleString()}원 (합계: ${stdQuote.totalInstallCost.toLocaleString()}원)`);
-
-  // 상판 및 문짝 견적 표시
-  setText('val-countertop-calc', stdQuote.hasCountertop ? 
-    `${stdQuote.countertopM.toFixed(2)}m × ${stdQuote.countertopPricePerM.toLocaleString()}원 = ${stdQuote.countertopCost.toLocaleString()}원` : 
-    '상판 미적용 (0원)');
-  setText('val-door-calc', `총 ${stdQuote.doorCount}개 (600mm당1개) × ${stdQuote.doorPricePerPiece.toLocaleString()}원 = ${stdQuote.doorCost.toLocaleString()}원`);
-
-  // 합계
-  setText('std-supply-total', `${stdQuote.supplyTotal.toLocaleString()}원`);
-  setText('std-vat-amount', `${stdQuote.vat.toLocaleString()}원`);
-  setText('std-grand-total', `${stdQuote.grandTotal.toLocaleString()}원`);
-
-  // 원장 네스팅 분석 수치 표시 (순수 몸통 전용)
-  setText('nesting-sheet-count', `${nestingResult.sheetCount}장 (몸통 전용)`);
-  setText('nesting-overall-yield', `${nestingResult.overallYield}%`);
-  setText('nesting-scrap-rate', `${nestingResult.overallScrapRate}%`);
-  setText('nesting-parts-count', `${parts.length}개 몸통부재`);
-  setText('nesting-parts-area', `${nestingResult.totalPartsAreaM2} m²`);
-
-  // 비교 분석 카드 (원장 5만원 + 문짝 2만/개 사입 + EP/몰딩 완제품 사입)
-  setText('comp-raw-sheet-cost', `${nestingResult.sheetCount}장 × ${(currentFormulaState.rawBoardPrice || 50000).toLocaleString()}원 = ${comp.totalBoardCost.toLocaleString()}원 (몸통 전용)`);
-  setText('comp-raw-door-cost', `총 ${stdQuote.doorCount}개 × ${comp.doorPurchasePrice.toLocaleString()}원 = ${comp.doorPurchaseCost.toLocaleString()}원 (완제품 별도구매)`);
-  setText('comp-raw-finish-cost', `${comp.finishMaterialCost.toLocaleString()}원 (EP ${stdQuote.epCount}장 + 몰딩/걸레받이 ${stdQuote.moldingCount + stdQuote.plinthCount}개 사입)`);
-  setText('comp-raw-process-cost', `${comp.cutProcessCost.toLocaleString()}원 (원장 재단/가공)`);
-  setText('comp-raw-edge-cost', `${comp.totalEdgeCost.toLocaleString()}원 (엣지 ${comp.totalEdgeLenM}m)`);
-  setText('comp-raw-hardware-cost', `${comp.hardwareCost.toLocaleString()}원`);
-  setText('comp-raw-install-cost', `${comp.installCost.toLocaleString()}원 (붙박이 자당 2만+일반 m당 5만)`);
-  setText('comp-raw-countertop-cost', `${comp.countertopRawCost.toLocaleString()}원 (상판 외주납품원가)`);
-  setText('comp-raw-total-cost', `${comp.rawManufactureCost.toLocaleString()}원 (VAT별도)`);
-  setText('comp-raw-grand-total', `${comp.rawManufactureTotal.toLocaleString()}원`);
-
-  // 공장 마진 및 절감액
-  setText('comp-profit-amount', `+${comp.profitAmount.toLocaleString()}원`);
-  setText('comp-profit-margin', `${comp.profitMarginPercent}%`);
-  setText('comp-saved-sheets', `${comp.savedSheets}장 세이브 (${comp.savedMaterialCost.toLocaleString()}원 절감)`);
-
-  if (currentActiveSheetIndex >= nestingResult.sheets.length) {
-    currentActiveSheetIndex = 0;
-  }
+  if (currentActiveSheetIndex >= nest.sheets.length) currentActiveSheetIndex = 0;
   updateNestingCanvasView();
 }
 
-/**
- * 원장 캔버스 뷰 업데이트
- */
 function updateNestingCanvasView() {
-  if (!currentNestingResult || !currentNestingResult.sheets || currentNestingResult.sheets.length === 0) return;
-
+  const indicator = document.getElementById('raw-sheet-indicator');
   const canvas = document.getElementById('raw-nesting-canvas');
+  if (!currentNestingResult || !currentNestingResult.sheets || !currentNestingResult.sheets.length) {
+    if (indicator) indicator.textContent = '';
+    if (canvas) canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height);
+    return;
+  }
   const sheet = currentNestingResult.sheets[currentActiveSheetIndex];
   if (!canvas || !sheet) return;
-
-  const indicator = document.getElementById('raw-sheet-indicator');
   if (indicator) {
-    if (currentNestingResult.sheetCount === 0 || sheet.placedParts.length === 0) {
-      indicator.innerText = '원장 0 / 0';
-    } else {
-      indicator.innerText = `원장 [${sheet.index} / ${currentNestingResult.sheetCount || currentNestingResult.sheets.length}] (2220 × 2440 mm 몸통 전용 — 수율: ${sheet.yieldRate.toFixed(1)}%, 자투리: ${sheet.scrapRate.toFixed(1)}%)`;
-    }
+    indicator.textContent = sheet.placedParts.length
+      ? `${sheet.index} / ${currentNestingResult.sheetCount || currentNestingResult.sheets.length}장 · 수율 ${sheet.yieldRate.toFixed(1)}%`
+      : '';
   }
-
   renderNestingCanvas(canvas, sheet);
 }
 
 // 전역 및 모듈 내보내기
 if (typeof window !== 'undefined') {
   window.initFormulaEngine = initFormulaEngine;
+  window.initCostView = initCostView;
+  window.roughQuoteData = roughQuoteData;
+  window.saveRoughNow = saveRoughNow;
   window.calculateStandardFormula = calculateStandardFormula;
   window.nestPartsOnRawBoards = nestPartsOnRawBoards;
   window.calculateRawBoardCostComparison = calculateRawBoardCostComparison;

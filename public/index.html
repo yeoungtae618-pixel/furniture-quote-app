@@ -14,6 +14,7 @@
   
   <script src="/js/furniture3d.js"></script>
   <script src="/js/plan2d.js"></script>
+  <script src="/js/roughQuote.js"></script>
   <script src="/js/formulaEngine.js"></script>
   <script src="/js/sketchConverter.js"></script>
   <script src="/js/app.js"></script>
@@ -42,15 +43,11 @@
         </button>
         <button class="nav-item" data-nav="sketch">
           <svg class="icon" viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
-          사진 도면
+          가견적
         </button>
         <button class="nav-item" data-nav="studio">
           <svg class="icon" viewBox="0 0 24 24"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg>
-          견적
-        </button>
-        <button class="nav-item" data-nav="formula">
-          <svg class="icon" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="9" y1="9" x2="9" y2="21"/></svg>
-          공장 산출
+          본견적
         </button>
         <button class="nav-item" data-nav="company">
           <svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 1v3M12 20v3M4.22 4.22l2.12 2.12M17.66 17.66l2.12 2.12M1 12h3M20 12h3M4.22 19.78l2.12-2.12M17.66 6.34l2.12-2.12"/></svg>
@@ -605,422 +602,289 @@
     <section id="view-sketch" style="display:none;"></section>
 
     <section id="view-formula" style="display:none;">
-      
-      <!-- 공장 산출식 공식 요약 & 프리셋 상단 배너 -->
-      <div style="margin-bottom:16px;">
-        <div style="display:flex; justify-content:flex-end; align-items:center; flex-wrap:wrap; gap:12px;">
-          <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-            <button type="button" class="btn-outline btn-sm" id="btn-sync-formula-from-studio" style="font-weight:700; color:var(--brand-dark); border-color:var(--brand);">
-              도면 치수 불러오기
-            </button>
+
+      <!-- 상단 도구 -->
+      <div class="fx-toolbar">
+        <div class="fx-toolbar-title">치수를 넣으면 산출표가 바로 계산됩니다.</div>
+        <div class="fx-toolbar-actions">
+          <button type="button" class="btn-outline btn-sm" id="btn-sync-formula-from-studio">도면 치수 불러오기</button>
+          <select id="fx-preset" class="fx-select" title="예시 값 넣기">
+            <option value="">예시 넣기</option>
+            <option value="presetStudio">원룸 (일자 + 신발장)</option>
+            <option value="preset34">34평 (ㄱ자 + 키큰장 + 붙박이 10자)</option>
+            <option value="preset50">50평 (ㄷ자 + 붙박이 12자 + 신발장)</option>
+          </select>
+          <button type="button" class="btn-outline btn-sm fx-btn-danger" id="btn-reset-formula">전체 초기화</button>
+        </div>
+      </div>
+
+      <!-- 되돌리기 알림 -->
+      <div class="fx-undo" id="fx-undo" hidden>
+        <span id="fx-undo-text">초기화했습니다.</span>
+        <button type="button" id="fx-undo-btn">되돌리기</button>
+      </div>
+
+      <div class="fx-layout" id="formula-layout-grid">
+
+        <!-- 왼쪽: 입력 -->
+        <div class="fx-inputs">
+
+          <!-- 씽크대 -->
+          <div class="card fx-group" data-fx-group="sink">
+            <div class="fx-group-head">
+              <span class="fx-group-title">씽크대</span>
+              <button type="button" class="fx-clear" data-fx-clear="sink">비우기</button>
+            </div>
+            <div class="fx-group-body">
+              <div class="fx-row">
+                <span class="fx-label">모양</span>
+                <div class="fx-seg" id="fx-sink-shape">
+                  <button type="button" data-shape="I">일자</button>
+                  <button type="button" data-shape="L">ㄱ자</button>
+                  <button type="button" data-shape="U">ㄷ자</button>
+                </div>
+              </div>
+              <div class="fx-grid">
+                <label class="fx-field">
+                  <span class="fx-label">메인 길이</span>
+                  <span class="fx-input"><input type="number" inputmode="numeric" min="0" step="50" data-fx="sinkMainW" placeholder="0"><em>mm</em></span>
+                  <small class="fx-hint" data-hint="sinkMainW"></small>
+                </label>
+                <label class="fx-field" data-show="L,U">
+                  <span class="fx-label">꺾인 쪽 1</span>
+                  <span class="fx-input"><input type="number" inputmode="numeric" min="0" step="50" data-fx="sinkSubW" placeholder="0"><em>mm</em></span>
+                  <small class="fx-hint" data-hint="sinkSubW"></small>
+                </label>
+                <label class="fx-field" data-show="U">
+                  <span class="fx-label">꺾인 쪽 2</span>
+                  <span class="fx-input"><input type="number" inputmode="numeric" min="0" step="50" data-fx="sinkSub2W" placeholder="0"><em>mm</em></span>
+                  <small class="fx-hint" data-hint="sinkSub2W"></small>
+                </label>
+              </div>
+              <label class="fx-check"><input type="checkbox" data-fx-check="hasUpper"> 상부장 있음</label>
+              <div class="fx-grid fx-grid-3">
+                <div class="fx-field">
+                  <span class="fx-label">EP 측면마감</span>
+                  <div class="fx-step"><button type="button" data-step="-1">−</button><input type="number" inputmode="numeric" min="0" data-fx="sinkEpCount" placeholder="0"><button type="button" data-step="1">+</button></div>
+                  <small class="fx-hint">장 · 5만원</small>
+                </div>
+                <div class="fx-field">
+                  <span class="fx-label">몰딩</span>
+                  <div class="fx-step"><button type="button" data-step="-1">−</button><input type="number" inputmode="numeric" min="0" data-fx="moldingCount" placeholder="0"><button type="button" data-step="1">+</button></div>
+                  <small class="fx-hint">개 · 5만원</small>
+                </div>
+                <div class="fx-field">
+                  <span class="fx-label">걸레받이</span>
+                  <div class="fx-step"><button type="button" data-step="-1">−</button><input type="number" inputmode="numeric" min="0" data-fx="plinthCount" placeholder="0"><button type="button" data-step="1">+</button></div>
+                  <small class="fx-hint">개 · 3만원</small>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 키큰장 -->
+          <div class="card fx-group" data-fx-group="tall">
+            <div class="fx-group-head">
+              <span class="fx-group-title">키큰장</span>
+              <button type="button" class="fx-clear" data-fx-clear="tall">비우기</button>
+            </div>
+            <div class="fx-group-body fx-grid">
+              <label class="fx-field">
+                <span class="fx-label">폭</span>
+                <span class="fx-input"><input type="number" inputmode="numeric" min="0" step="50" data-fx="tallW" placeholder="0"><em>mm</em></span>
+                <small class="fx-hint" data-hint="tallW"></small>
+              </label>
+              <div class="fx-field">
+                <span class="fx-label">전장 EP</span>
+                <div class="fx-step"><button type="button" data-step="-1">−</button><input type="number" inputmode="numeric" min="0" data-fx="tallEpCount" placeholder="0"><button type="button" data-step="1">+</button></div>
+                <small class="fx-hint">장 · 10만원</small>
+              </div>
+            </div>
+          </div>
+
+          <!-- 붙박이장 · 신발장 -->
+          <div class="card fx-group" data-fx-group="closet">
+            <div class="fx-group-head">
+              <span class="fx-group-title">붙박이장 · 신발장</span>
+              <button type="button" class="fx-clear" data-fx-clear="closet">비우기</button>
+            </div>
+            <div class="fx-group-body">
+              <div class="fx-grid">
+                <label class="fx-field">
+                  <span class="fx-label">붙박이장 폭</span>
+                  <span class="fx-input"><input type="number" inputmode="numeric" min="0" step="100" data-fx="closetW" placeholder="0"><em>mm</em></span>
+                  <small class="fx-hint" data-hint="closetW"></small>
+                </label>
+                <label class="fx-field">
+                  <span class="fx-label">신발장 폭</span>
+                  <span class="fx-input"><input type="number" inputmode="numeric" min="0" step="100" data-fx="shoeW" placeholder="0"><em>mm</em></span>
+                  <small class="fx-hint" data-hint="shoeW"></small>
+                </label>
+              </div>
+              <label class="fx-check"><input type="checkbox" data-fx-check="closetIsSliding"> 붙박이장 슬라이딩 도어</label>
+            </div>
+          </div>
+
+          <!-- 상판 · 문짝 -->
+          <div class="card fx-group" data-fx-group="finish">
+            <div class="fx-group-head">
+              <span class="fx-group-title">상판 · 문짝</span>
+              <button type="button" class="fx-clear" data-fx-clear="finish">자동으로</button>
+            </div>
+            <div class="fx-group-body">
+              <label class="fx-check"><input type="checkbox" data-fx-check="hasCountertop"> 상판 시공 포함</label>
+              <div class="fx-grid">
+                <label class="fx-field">
+                  <span class="fx-label">상판 길이 <b class="fx-auto" data-auto="countertopM">자동</b></span>
+                  <span class="fx-input"><input type="number" inputmode="decimal" min="0" step="0.1" data-fx="countertopM" data-auto-field="1"><em>m</em></span>
+                  <small class="fx-hint">비워두면 하부장 길이로 계산</small>
+                </label>
+                <label class="fx-field">
+                  <span class="fx-label">문짝 수량 <b class="fx-auto" data-auto="doorCount">자동</b></span>
+                  <span class="fx-input"><input type="number" inputmode="numeric" min="0" data-fx="doorCount" data-auto-field="1"><em>개</em></span>
+                  <small class="fx-hint">비워두면 600mm당 1개로 계산</small>
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <!-- 단가 -->
+          <details class="card fx-group fx-prices">
+            <summary class="fx-group-head"><span class="fx-group-title">단가 바꾸기</span><span class="fx-hint">초기화해도 유지됩니다</span></summary>
+            <div class="fx-group-body fx-grid">
+              <label class="fx-field">
+                <span class="fx-label">상판 (1m)</span>
+                <span class="fx-input"><input type="number" inputmode="numeric" min="0" step="10000" data-fx="countertopPricePerM" data-price="220000"><em>원</em></span>
+              </label>
+              <label class="fx-field">
+                <span class="fx-label">문짝 (1개)</span>
+                <span class="fx-input"><input type="number" inputmode="numeric" min="0" step="5000" data-fx="doorPricePerPiece" data-price="35000"><em>원</em></span>
+              </label>
+              <label class="fx-field">
+                <span class="fx-label">붙박이 시공비 (1자)</span>
+                <span class="fx-input"><input type="number" inputmode="numeric" min="0" step="1000" data-fx="closetInstallCostPerJa" data-price="20000"><em>원</em></span>
+              </label>
+              <label class="fx-field">
+                <span class="fx-label">슬라이딩 추가 (1자)</span>
+                <span class="fx-input"><input type="number" inputmode="numeric" min="0" step="1000" data-fx="closetSlidingExtraPerJa" data-price="20000"><em>원</em></span>
+              </label>
+            </div>
+          </details>
+
+        </div>
+
+        <!-- 오른쪽: 산출표 -->
+        <div class="fx-sheet-col">
+          <div class="card fx-sheet" id="fx-sheet">
+            <div class="fx-group-head">
+              <span class="fx-group-title">산출표</span>
+              <span class="fx-hint">VAT 별도 금액</span>
+            </div>
+            <table class="fx-table">
+              <thead><tr><th>항목</th><th>계산</th><th>금액</th></tr></thead>
+              <tbody id="fx-sheet-body"></tbody>
+            </table>
+            <div class="fx-empty" id="fx-sheet-empty">왼쪽에 치수를 넣으면 여기에 계산됩니다.</div>
+            <div class="fx-totals">
+              <div><span>공급가액</span><strong id="std-supply-total">0원</strong></div>
+              <div><span>부가세 10%</span><span id="std-vat-amount">0원</span></div>
+              <div class="fx-grand"><span>합계 (VAT 포함)</span><strong id="std-grand-total">0원</strong></div>
+            </div>
+          </div>
+
+          <!-- 가견적 보내기 -->
+          <div class="card fx-send">
+            <div class="fx-group-head">
+              <span class="fx-group-title">가견적 보내기</span>
+              <span class="fx-hint" id="fx-send-who">고객을 고르면 자동 저장돼요</span>
+            </div>
+            <div class="fx-send-body">
+              <button type="button" class="btn-primary" id="fx-send-sms">문자로 링크 보내기</button>
+              <div class="fx-send-row">
+                <button type="button" class="btn-outline btn-sm" id="fx-send-copy">링크 복사</button>
+                <button type="button" class="btn-outline btn-sm" id="fx-send-pdf">PDF 받기</button>
+                <button type="button" class="btn-outline btn-sm" id="fx-send-png">이미지(PNG) 받기</button>
+              </div>
+              <small class="fx-hint" id="fx-send-note">링크는 위에서 고객을 고른 뒤 보낼 수 있어요.</small>
+            </div>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- 모바일 하단 합계 -->
+      <button type="button" class="fx-mobile-total" id="fx-mobile-total">
+        <span>합계 (VAT 포함)</span><strong id="fx-mobile-total-value">0원</strong>
+      </button>
+
+    </section>
+
+    <!-- ===================================================
+         원가: 원가·마진 + 원장 재단 배치 (공장 산출 입력값 기준)
+         =================================================== -->
+    <section id="view-cost" style="display:none;">
+      <div class="fx-toolbar">
+        <div class="fx-toolbar-title">산출표에 넣은 치수로 원가와 재단 배치를 계산합니다.</div>
+        <div class="fx-toolbar-actions">
+          <label class="cost-price">원장 단가<span class="fx-input"><input type="number" inputmode="numeric" min="0" step="1000" data-cost-price="rawBoardPrice"><em>원/장</em></span></label>
+          <label class="cost-price">문짝 매입가<span class="fx-input"><input type="number" inputmode="numeric" min="0" step="1000" data-cost-price="doorPurchasePrice"><em>원/개</em></span></label>
+        </div>
+      </div>
+
+      <div class="cost-kpis">
+        <div class="kpi-card"><div class="kpi-title">고객 견적 (VAT 별도)</div><div class="kpi-value" id="cost-kpi-supply">0원</div></div>
+        <div class="kpi-card"><div class="kpi-title">제조 원가</div><div class="kpi-value" id="cost-kpi-cost">0원</div></div>
+        <div class="kpi-card"><div class="kpi-title">예상 마진</div><div class="kpi-value" id="cost-kpi-profit">0원</div></div>
+        <div class="kpi-card"><div class="kpi-title">마진율</div><div class="kpi-value" id="cost-kpi-rate">0%</div></div>
+        <div class="kpi-card"><div class="kpi-title">필요 원장</div><div class="kpi-value" id="cost-kpi-sheets">0장</div></div>
+      </div>
+
+      <div class="fx-empty card" id="cost-empty" style="margin-bottom:16px;">
+        산출표에 아직 입력한 치수가 없습니다. <button type="button" class="btn-outline btn-sm" data-goto-view="formula" style="width:auto; margin-left:6px;">산출표로 가기</button>
+      </div>
+
+      <div class="fx-layout">
+        <!-- 원가 내역 -->
+        <div class="card">
+          <div class="fx-group-head"><span class="fx-group-title">원가 내역</span><span class="fx-hint">VAT 별도</span></div>
+          <table class="fx-table">
+            <thead><tr><th>항목</th><th>계산</th><th>금액</th></tr></thead>
+            <tbody id="cost-body"></tbody>
+          </table>
+          <div class="fx-totals">
+            <div><span>제조 원가</span><strong id="cost-total">0원</strong></div>
+            <div><span>고객 견적 (VAT 별도)</span><span id="cost-supply">0원</span></div>
+            <div class="fx-grand"><span>예상 마진</span><strong id="cost-profit">0원</strong></div>
+          </div>
+        </div>
+
+        <!-- 재단 배치 -->
+        <div class="card">
+          <div class="fx-group-head">
+            <span class="fx-group-title">재단 배치 <small class="fx-hint" id="raw-sheet-indicator"></small></span>
             <div style="display:flex; gap:6px;">
-              <button type="button" class="btn-outline btn-sm" data-formula-preset="preset34" title="국민평형 34평 (ㄱ자 + 키큰장 + 붙박이장 10자)">
-                34평 국민형
-              </button>
-              <button type="button" class="btn-outline btn-sm" data-formula-preset="presetStudio" title="소형 원룸 (일자 씽크대 + 신발장 3자)">
-                원룸/오피스텔
-              </button>
-              <button type="button" class="btn-outline btn-sm" data-formula-preset="preset50" title="대형 50평 풀옵션 (ㄷ자 + 대형키큰장 + 붙박이 12자 + 신발 4자)">
-                50평 풀옵션
-              </button>
+              <button type="button" class="btn-outline btn-sm" id="btn-prev-raw-sheet" style="width:auto;">◀ 이전</button>
+              <button type="button" class="btn-outline btn-sm" id="btn-next-raw-sheet" style="width:auto;">다음 ▶</button>
             </div>
-            <button type="button" class="btn-outline btn-sm" id="btn-reset-formula" style="font-weight:700; color:#EF4444; border-color:#FCA5A5; display:inline-flex; align-items:center; gap:4px;" title="공장 산출식에 입력된 모든 가구 치수 및 수량을 초기화합니다">
-              초기화
-            </button>
+          </div>
+          <div style="padding:12px;">
+            <canvas id="raw-nesting-canvas" style="width:100%; height:380px; border-radius:8px; display:block; box-shadow:inset 0 0 0 1px rgba(0,0,0,0.1);"></canvas>
+          </div>
+          <div class="cost-legend">
+            <span><i style="background:#3B82F6"></i>측판·천지판</span>
+            <span><i style="background:#10B981"></i>선반</span>
+            <span><i style="background:#8B5CF6"></i>뒷판</span>
+            <span><i style="background:#6B7280"></i>보강목</span>
+            <span><i style="background:#FEF3C7; border:1px solid #B45309"></i>자투리</span>
+          </div>
+          <div class="cost-stats">
+            <div><small>원장</small><strong id="nesting-sheet-count">0장</strong></div>
+            <div><small>수율</small><strong id="nesting-overall-yield">0%</strong></div>
+            <div><small>자투리</small><strong id="nesting-scrap-rate">0%</strong></div>
+            <div><small>부재</small><strong id="nesting-parts-count">0개</strong></div>
           </div>
         </div>
-
-        
       </div>
-
-      <!-- 본문 2열 레이아웃 -->
-      <div style="display:grid; grid-template-columns:1fr 1.15fr; gap:16px;" id="formula-layout-grid">
-        
-        <!-- 좌측 열: 치수 입력 & 표준 산출 견적서 -->
-        <div style="display:flex; flex-direction:column; gap:16px;">
-          
-          <!-- 가구 규격 세부 입력 카드 -->
-          <div class="card">
-            <div class="card-header">
-              <div class="card-title">
-                <svg class="icon" viewBox="0 0 24 24"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
-                치수
-              </div>
-              <button type="button" class="btn-outline btn-sm" id="btn-reset-formula-card" style="font-size:11px; padding:3px 9px; color:#EF4444; border-color:#FCA5A5; display:inline-flex; align-items:center; gap:4px; font-weight:600;" title="가구 규격 및 수량 초기화">
-                치수 초기화
-              </button>
-            </div>
-
-            <!-- 1) 씽크대 -->
-            <div style="border-bottom:1px solid var(--border-color); padding-bottom:12px; margin-bottom:12px;">
-              <div style="font-weight:700; font-size:13px; color:var(--brand-dark); margin-bottom:8px; display:flex; justify-content:space-between; align-items:center;">
-                <span>씽크대</span>
-                <label style="font-size:11.5px; font-weight:normal; cursor:pointer; display:flex; align-items:center; gap:4px;">
-                  <input type="checkbox" id="formula-has-upper" checked> 상부장 포함
-                </label>
-              </div>
-              <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(130px, 1fr)); gap:8px;">
-                <div>
-                  <label class="form-label" style="font-size:11px;">레이아웃 형태</label>
-                  <select id="formula-sink-shape" class="form-control" style="font-size:12px;">
-                    <option value="I">일자형 (─)</option>
-                    <option value="L" selected>ㄱ자형 (└)</option>
-                    <option value="U">ㄷ자형 (⊔)</option>
-                  </select>
-                </div>
-                <div>
-                  <label class="form-label" style="font-size:11px;">메인 길이 (mm)</label>
-                  <input type="number" id="formula-sink-main-w" class="form-control" value="3000" step="50" style="font-size:12px;">
-                </div>
-                <div id="box-formula-sub-w">
-                  <label class="form-label" style="font-size:11px;">보조 꺾임1 (mm)</label>
-                  <input type="number" id="formula-sink-sub-w" class="form-control" value="1800" step="50" style="font-size:12px;">
-                </div>
-                <div id="box-formula-sub2-w" style="display:none;">
-                  <label class="form-label" style="font-size:11px;">보조 꺾임2 (mm)</label>
-                  <input type="number" id="formula-sink-sub2-w" class="form-control" value="1200" step="50" style="font-size:12px;">
-                </div>
-              </div>
-
-              <!-- EP / 몰딩 / 걸레받이 -->
-              <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; margin-top:8px;">
-                <div>
-                  <label class="form-label" style="font-size:11px;">씽크대 EP (장당 5만)</label>
-                  <input type="number" id="formula-sink-ep" class="form-control" value="5" min="0" max="20" style="font-size:12px;">
-                </div>
-                <div>
-                  <label class="form-label" style="font-size:11px;">몰딩 (개당 5만)</label>
-                  <input type="number" id="formula-molding-count" class="form-control" value="3" min="0" max="10" style="font-size:12px;">
-                </div>
-                <div>
-                  <label class="form-label" style="font-size:11px;">걸레받이 (개당 3만)</label>
-                  <input type="number" id="formula-plinth-count" class="form-control" value="2" min="0" max="10" style="font-size:12px;">
-                </div>
-              </div>
-            </div>
-
-            <!-- 2) 키큰장 -->
-            <div style="border-bottom:1px solid var(--border-color); padding-bottom:12px; margin-bottom:12px;">
-              <div style="font-weight:700; font-size:13px; color:var(--brand-dark); margin-bottom:8px;">
-                키큰장
-              </div>
-              <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
-                <div>
-                  <label class="form-label" style="font-size:11px;">키큰장 폭 (mm)</label>
-                  <input type="number" id="formula-tall-w" class="form-control" value="600" step="50" style="font-size:12px;">
-                </div>
-                <div>
-                  <label class="form-label" style="font-size:11px;">키큰장 전장 EP 수량 (장당 10만)</label>
-                  <input type="number" id="formula-tall-ep" class="form-control" value="1" min="0" max="4" style="font-size:12px;">
-                </div>
-              </div>
-            </div>
-
-            <!-- 3) 붙박이장 & 신발장 -->
-            <div style="border-bottom:1px solid var(--border-color); padding-bottom:12px; margin-bottom:12px;">
-              <div style="font-weight:700; font-size:13px; color:var(--brand-dark); margin-bottom:8px; display:flex; justify-content:space-between; align-items:center;">
-                <span>붙박이장 · 신발장</span>
-              </div>
-              <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:8px;">
-                <div>
-                  <label class="form-label" style="font-size:11px;">붙박이장 폭 (mm)</label>
-                  <input type="number" id="formula-closet-w" class="form-control" value="3000" step="100" style="font-size:12px;">
-                </div>
-                <div>
-                  <label class="form-label" style="font-size:11px;">신발장 폭 (mm)</label>
-                  <input type="number" id="formula-shoe-w" class="form-control" value="0" step="100" style="font-size:12px;">
-                </div>
-              </div>
-
-              <!-- 붙박이장 전용: 자당 시공비 및 슬라이딩 도어 옵션 -->
-              <div style="background:var(--bg-subtle); padding:10px; border-radius:6px; margin-top:6px;">
-                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-                  <label style="font-size:11.5px; font-weight:700; color:var(--brand-dark); cursor:pointer; display:flex; align-items:center; gap:6px;">
-                    <input type="checkbox" id="formula-closet-is-sliding">
-                    <span>붙박이장 슬라이딩 도어</span>
-                  </label>
-                </div>
-                <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
-                  <div>
-                    <label class="form-label" style="font-size:10.5px; color:var(--text-secondary);">붙박이장 시공비 (원/자)</label>
-                    <input type="number" id="formula-closet-install-price" class="form-control" value="20000" step="1000" style="font-size:12px;">
-                  </div>
-                  <div id="box-closet-sliding-extra" style="display:none;">
-                    <label class="form-label" style="font-size:10.5px; color:var(--brand);">슬라이딩 추가비 (원/자)</label>
-                    <input type="number" id="formula-closet-sliding-extra" class="form-control" value="20000" step="1000" style="font-size:12px; border-color:var(--brand);">
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <!-- 4) 대리석 상판 & 문짝(도어) 설정 -->
-            <div style="border-bottom:1px solid var(--border-color); padding-bottom:12px; margin-bottom:12px;">
-              <div style="font-weight:700; font-size:13px; color:var(--brand-dark); margin-bottom:8px; display:flex; justify-content:space-between; align-items:center;">
-                <span>상판·문짝</span>
-                <label style="font-size:11.5px; font-weight:normal; cursor:pointer; display:flex; align-items:center; gap:4px;">
-                  <input type="checkbox" id="formula-has-countertop" checked> 상판 시공 포함
-                </label>
-              </div>
-              <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:8px;">
-                <div>
-                  <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:2px;">
-                    <label class="form-label" style="font-size:11px; margin:0;">상판 실연장 (m)</label>
-                    <button type="button" id="btn-reset-countertop-m" style="background:none; border:none; color:var(--brand); font-size:10.5px; cursor:pointer; font-weight:600; padding:0;">하부장 맞춤</button>
-                  </div>
-                  <input type="number" id="formula-countertop-m" class="form-control" value="4.20" step="0.1" style="font-size:12px;">
-                </div>
-                <div>
-                  <label class="form-label" style="font-size:11px;">상판 단가 (원/m)</label>
-                  <input type="number" id="formula-countertop-price" class="form-control" value="220000" step="10000" style="font-size:12px;">
-                </div>
-              </div>
-              <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
-                <div>
-                  <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:2px;">
-                    <label class="form-label" style="font-size:11px; margin:0;">문짝 수량 (개)</label>
-                    <button type="button" id="btn-reset-door-600" style="background:none; border:none; color:var(--brand); font-size:10.5px; cursor:pointer; font-weight:600; padding:0;">600mm당 1개</button>
-                  </div>
-                  <input type="number" id="formula-door-count" class="form-control" value="16" min="0" style="font-size:12px;">
-                </div>
-                <div>
-                  <label class="form-label" style="font-size:11px;">문짝 단가 (원/개)</label>
-                  <input type="number" id="formula-door-price" class="form-control" value="35000" step="5000" style="font-size:12px;">
-                </div>
-              </div>
-            </div>
-
-            <!-- 5) 원장 자재 원가 설정 -->
-            <div>
-              <div style="font-weight:700; font-size:13px; color:var(--brand-dark); margin-bottom:8px;">
-                원장 단가
-              </div>
-              <div style="display:flex; gap:8px; align-items:center;">
-                <input type="number" id="formula-rawboard-price" class="form-control" value="50000" step="1000" style="font-size:12px; flex:1;">
-                <span style="font-size:12px; color:var(--text-secondary); white-space:nowrap;">원/장</span>
-              </div>
-            </div>
-
-          </div>
-
-          <!-- 현장 표준 산출 견적서 카드 -->
-          <div class="card" style="border:2px solid var(--brand-light);">
-            <div class="card-header" style="background:var(--brand-soft); border-radius:6px 6px 0 0; padding:10px 14px;">
-              <div class="card-title" style="color:var(--brand-dark); font-size:14px;">
-                <svg class="icon" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
-                고객 견적
-              </div>
-            </div>
-
-            <div style="padding:14px; font-size:12.5px;">
-              <!-- 항목별 산출 내역 테이블 -->
-              <table style="width:100%; border-collapse:collapse; margin-bottom:12px;">
-                <tbody>
-                  <tr style="border-bottom:1px solid var(--border-color);">
-                    <td style="padding:6px 0; color:var(--text-secondary);">붙박이장 본체 (자당 12만)</td>
-                    <td style="padding:6px 0; text-align:right; font-weight:600;" id="val-closet-calc">-</td>
-                  </tr>
-                  <tr style="border-bottom:1px solid var(--border-color);">
-                    <td style="padding:6px 0; color:var(--text-secondary);">붙박이장 슬라이딩 도어 추가금</td>
-                    <td style="padding:6px 0; text-align:right; font-weight:600;" id="val-closet-sliding-calc">-</td>
-                  </tr>
-                  <tr style="border-bottom:1px solid var(--border-color);">
-                    <td style="padding:6px 0; color:var(--text-secondary);">신발장 (자당 12만)</td>
-                    <td style="padding:6px 0; text-align:right; font-weight:600;" id="val-shoe-calc">-</td>
-                  </tr>
-                  <tr style="border-bottom:1px solid var(--border-color);">
-                    <td style="padding:6px 0; color:var(--text-secondary);">씽크대 하부장 (m당 25만)</td>
-                    <td style="padding:6px 0; text-align:right; font-weight:600;" id="val-sink-lower-calc">-</td>
-                  </tr>
-                  <tr style="border-bottom:1px solid var(--border-color);">
-                    <td style="padding:6px 0; color:var(--text-secondary);">씽크대 상부장 (m당 25만)</td>
-                    <td style="padding:6px 0; text-align:right; font-weight:600;" id="val-sink-upper-calc">-</td>
-                  </tr>
-                  <tr style="border-bottom:1px solid var(--border-color);">
-                    <td style="padding:6px 0; color:var(--text-secondary);">EP 측면마감 (장당 5만)</td>
-                    <td style="padding:6px 0; text-align:right; font-weight:600;" id="val-ep-calc">-</td>
-                  </tr>
-                  <tr style="border-bottom:1px solid var(--border-color);">
-                    <td style="padding:6px 0; color:var(--text-secondary);">몰딩 (개당 5만)</td>
-                    <td style="padding:6px 0; text-align:right; font-weight:600;" id="val-molding-calc">-</td>
-                  </tr>
-                  <tr style="border-bottom:1px solid var(--border-color);">
-                    <td style="padding:6px 0; color:var(--text-secondary);">걸레받이 (개당 3만)</td>
-                    <td style="padding:6px 0; text-align:right; font-weight:600;" id="val-plinth-calc">-</td>
-                  </tr>
-                  <tr style="border-bottom:1px solid var(--border-color);">
-                    <td style="padding:6px 0; color:var(--text-secondary);">키큰장 (m당 + EP 10만)</td>
-                    <td style="padding:6px 0; text-align:right; font-weight:600;" id="val-tall-calc">-</td>
-                  </tr>
-                  <tr style="border-bottom:1px solid var(--border-color);">
-                    <td style="padding:6px 0; color:var(--text-secondary);">붙박이장 시공비 (자당 2만)</td>
-                    <td style="padding:6px 0; text-align:right; font-weight:600;" id="val-closet-install-calc">-</td>
-                  </tr>
-                  <tr style="border-bottom:1px solid var(--border-color);">
-                    <td style="padding:6px 0; color:var(--text-secondary);">일반 가구 시공비 (m당 5만)</td>
-                    <td style="padding:6px 0; text-align:right; font-weight:600;" id="val-install-calc">-</td>
-                  </tr>
-                  <tr style="border-bottom:1px solid var(--border-color);">
-                    <td style="padding:6px 0; color:var(--text-secondary);">대리석 상판 (m당 22만)</td>
-                    <td style="padding:6px 0; text-align:right; font-weight:600;" id="val-countertop-calc">-</td>
-                  </tr>
-                  <tr style="border-bottom:1px solid var(--border-color);">
-                    <td style="padding:6px 0; color:var(--text-secondary);">문짝 / 도어 (개당 3.5만, 600mm당 1개)</td>
-                    <td style="padding:6px 0; text-align:right; font-weight:600;" id="val-door-calc">-</td>
-                  </tr>
-                </tbody>
-              </table>
-
-              <!-- 합계 블록 -->
-              <div style="background:var(--bg-subtle); padding:12px; border-radius:8px;">
-                <div style="display:flex; justify-content:space-between; margin-bottom:4px;">
-                  <span style="color:var(--text-secondary);">공급가액:</span>
-                  <strong style="font-size:14px; color:var(--text-primary);" id="std-supply-total">0원</strong>
-                </div>
-                <div style="display:flex; justify-content:space-between; margin-bottom:8px;">
-                  <span style="color:var(--text-secondary);">부가세:</span>
-                  <span style="color:var(--text-secondary);" id="std-vat-amount">0원</span>
-                </div>
-                <div style="display:flex; justify-content:space-between; padding-top:8px; border-top:1px dashed var(--border-color); align-items:center;">
-                  <span style="font-weight:700; color:var(--brand-dark); font-size:14px;">합계 (VAT 포함):</span>
-                  <span style="font-size:18px; font-weight:800; color:var(--brand);" id="std-grand-total">0원</span>
-                </div>
-              </div>
-            </div>
-          </div>
-
-        </div>
-
-        <!-- 우측 열: 2220x2440 원장 네스팅 도면 & 원가/마진 비교 분석 -->
-        <div style="display:flex; flex-direction:column; gap:16px;">
-          
-          <!-- 원장 2D 네스팅 배치도 카드 -->
-          <div class="card">
-            <div class="card-header" style="flex-wrap:wrap; gap:8px;">
-              <div>
-                <div class="card-title" style="font-size:14px;">
-                  <svg class="icon" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="9" y1="21" x2="9" y2="9"/></svg>
-                  재단 배치
-                </div>
-                <div style="font-size:11px; color:var(--text-secondary); margin-top:2px;" id="raw-sheet-indicator">
-                  원장 1 / 1
-                </div>
-              </div>
-
-              <!-- 시트 전환 버튼 -->
-              <div style="display:flex; gap:6px;">
-                <button type="button" class="btn-outline btn-sm" id="btn-prev-raw-sheet" style="padding:4px 10px;">◀ 이전장</button>
-                <button type="button" class="btn-outline btn-sm" id="btn-next-raw-sheet" style="padding:4px 10px;">다음장 ▶</button>
-              </div>
-            </div>
-
-            <!-- 네스팅 캔버스 -->
-            <div style="padding:12px;">
-              <canvas id="raw-nesting-canvas" style="width:100%; height:380px; border-radius:8px; display:block; box-shadow:inset 0 0 0 1px rgba(0,0,0,0.1);"></canvas>
-            </div>
-
-            <!-- 범례 (Legend) -->
-            <div style="padding:8px 12px 12px; display:flex; flex-wrap:wrap; gap:10px; font-size:11px; border-top:1px solid var(--border-color); background:rgba(248, 250, 252, 0.6);">
-              <span style="display:flex; align-items:center; gap:4px;"><span style="width:12px; height:12px; background:#3B82F6; border-radius:2px; display:inline-block;"></span> 몸통 측판/천지판</span>
-              <span style="display:flex; align-items:center; gap:4px;"><span style="width:12px; height:12px; background:#10B981; border-radius:2px; display:inline-block;"></span> 선반/인출판</span>
-              <span style="display:flex; align-items:center; gap:4px;"><span style="width:12px; height:12px; background:#8B5CF6; border-radius:2px; display:inline-block;"></span> 백패널(뒷판)</span>
-              <span style="display:flex; align-items:center; gap:4px;"><span style="width:12px; height:12px; background:#6B7280; border-radius:2px; display:inline-block;"></span> 몸통 보강목/쫄대</span>
-              <span style="display:flex; align-items:center; gap:4px;"><span style="width:12px; height:12px; background:#FEF3C7; border:1px solid #B45309; border-radius:2px; display:inline-block;"></span> 잔여 자투리</span>
-            </div>
-
-            <!-- 네스팅 수율 통계 바 -->
-            <div style="padding:10px 14px; background:var(--bg-subtle); display:grid; grid-template-columns:repeat(4, 1fr); gap:8px; font-size:11.5px; text-align:center;">
-              <div>
-                <div style="color:var(--text-secondary); font-size:10.5px;">총 원장 소요</div>
-                <strong style="color:var(--text-primary);" id="nesting-sheet-count">0장</strong>
-              </div>
-              <div>
-                <div style="color:var(--text-secondary); font-size:10.5px;">자재 수율</div>
-                <strong style="color:#059669;" id="nesting-overall-yield">0%</strong>
-              </div>
-              <div>
-                <div style="color:var(--text-secondary); font-size:10.5px;">자투리율</div>
-                <strong style="color:#D97706;" id="nesting-scrap-rate">0%</strong>
-              </div>
-              <div>
-                <div style="color:var(--text-secondary); font-size:10.5px;">총 부재수</div>
-                <strong style="color:var(--text-primary);" id="nesting-parts-count">0개</strong>
-              </div>
-            </div>
-          </div>
-
-          <!-- 표준 견적 vs 2220x2440 원장 원가/마진 비교 분석 카드 -->
-          <div class="card" style="border-top:3px solid #10B981;">
-            <div class="card-header" style="padding:10px 14px;">
-              <div class="card-title" style="font-size:14px; color:#065F46;">
-                <svg class="icon" viewBox="0 0 24 24"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
-                원가·마진
-              </div>
-            </div>
-
-            <div style="padding:14px; font-size:12.5px;">
-              <table style="width:100%; border-collapse:collapse; margin-bottom:12px;">
-                <tbody>
-                  <tr style="border-bottom:1px solid var(--border-color);">
-                    <td style="padding:6px 0; color:var(--text-secondary);">원장 자재비</td>
-                    <td style="padding:6px 0; text-align:right; font-weight:600;" id="comp-raw-sheet-cost">-</td>
-                  </tr>
-                  <tr style="border-bottom:1px solid var(--border-color);">
-                    <td style="padding:6px 0; color:var(--text-secondary);">문짝 구매비</td>
-                    <td style="padding:6px 0; text-align:right; font-weight:600;" id="comp-raw-door-cost">-</td>
-                  </tr>
-                  <tr style="border-bottom:1px solid var(--border-color);">
-                    <td style="padding:6px 0; color:var(--text-secondary);">EP·몰딩·걸레받이</td>
-                    <td style="padding:6px 0; text-align:right; font-weight:600;" id="comp-raw-finish-cost">-</td>
-                  </tr>
-                  <tr style="border-bottom:1px solid var(--border-color);">
-                    <td style="padding:6px 0; color:var(--text-secondary);">재단·타공 공임</td>
-                    <td style="padding:6px 0; text-align:right; font-weight:600;" id="comp-raw-process-cost">-</td>
-                  </tr>
-                  <tr style="border-bottom:1px solid var(--border-color);">
-                    <td style="padding:6px 0; color:var(--text-secondary);">엣지 마감</td>
-                    <td style="padding:6px 0; text-align:right; font-weight:600;" id="comp-raw-edge-cost">-</td>
-                  </tr>
-                  <tr style="border-bottom:1px solid var(--border-color);">
-                    <td style="padding:6px 0; color:var(--text-secondary);">하드웨어·부자재</td>
-                    <td style="padding:6px 0; text-align:right; font-weight:600;" id="comp-raw-hardware-cost">-</td>
-                  </tr>
-                  <tr style="border-bottom:1px solid var(--border-color);">
-                    <td style="padding:6px 0; color:var(--text-secondary);">시공비</td>
-                    <td style="padding:6px 0; text-align:right; font-weight:600;" id="comp-raw-install-cost">-</td>
-                  </tr>
-                  <tr style="border-bottom:1px solid var(--border-color);">
-                    <td style="padding:6px 0; color:var(--text-secondary);">상판 원가</td>
-                    <td style="padding:6px 0; text-align:right; font-weight:600;" id="comp-raw-countertop-cost">-</td>
-                  </tr>
-                  <tr style="border-bottom:1px solid var(--border-color); background:rgba(16, 185, 129, 0.05);">
-                    <td style="padding:8px 6px; font-weight:700; color:#065F46;">제조원가 (VAT 별도)</td>
-                    <td style="padding:8px 6px; text-align:right; font-weight:800; color:#065F46;" id="comp-raw-total-cost">-</td>
-                  </tr>
-                </tbody>
-              </table>
-
-              <!-- 마진 및 절감액 하이라이트 박스 -->
-              <div style="background:linear-gradient(135deg, #ECFDF5 0%, #D1FAE5 100%); border:1px solid #A7F3D0; border-radius:8px; padding:12px;">
-                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
-                  <span style="font-weight:700; color:#065F46;">예상 마진</span>
-                  <span style="font-size:16px; font-weight:800; color:#059669;" id="comp-profit-amount">+0원</span>
-                </div>
-                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-                  <span style="font-size:12px; color:#047857;">마진율</span>
-                  <span style="font-size:14px; font-weight:700; color:#047857;" id="comp-profit-margin">0%</span>
-                </div>
-                <div style="display:flex; justify-content:space-between; align-items:center; padding-top:6px; border-top:1px dashed #6EE7B7;">
-                  <span style="font-size:11.5px; color:#065F46;">절감 원장</span>
-                  <span style="font-size:12px; font-weight:700; color:#059669;" id="comp-saved-sheets">-</span>
-                </div>
-              </div>
-            </div>
-          </div>
-
-        </div>
-
-      </div>
-
     </section>
 
     <!-- ===================================================
@@ -1748,15 +1612,11 @@
     </button>
     <button class="mobile-nav-btn" data-nav="sketch">
       <svg class="icon" viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
-      <span>사진 도면</span>
+      <span>가견적</span>
     </button>
     <button class="mobile-nav-btn" data-nav="studio">
       <svg class="icon" viewBox="0 0 24 24"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg>
-      <span>견적</span>
-    </button>
-    <button class="mobile-nav-btn" data-nav="formula">
-      <svg class="icon" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="9" y1="9" x2="9" y2="21"/></svg>
-      <span>공장 산출</span>
+      <span>본견적</span>
     </button>
     <button class="mobile-nav-btn" data-nav="company">
       <svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 1v3M12 20v3M4.22 4.22l2.12 2.12M17.66 17.66l2.12 2.12M1 12h3M20 12h3M4.22 19.78l2.12-2.12M17.66 6.34l2.12-2.12"/></svg>

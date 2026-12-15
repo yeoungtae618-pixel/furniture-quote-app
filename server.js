@@ -567,6 +567,13 @@ app.patch('/api/quotes/:id', (req, res) => {
   Object.keys(fieldMap).forEach(k => {
     if (b[k] !== undefined) quote.customer[fieldMap[k]] = String(b[k]).trim();
   });
+  // 가견적(산출표): 고객별로 저장, 고객용 링크에서 보여줌
+  if (b.rough !== undefined) {
+    if (b.rough !== null && (typeof b.rough !== 'object' || JSON.stringify(b.rough).length > 50000)) {
+      return res.status(400).json({ success: false, message: '산출표 자료가 올바르지 않습니다.' });
+    }
+    quote.rough = b.rough;
+  }
   ['memo', 'siteName', 'repName', 'measureDate', 'installDate', 'holdUntil', 'dropReason', 'asMemo', ...contractKeys].forEach(k => {
     if (b[k] !== undefined) quote[k] = b[k];
   });
