@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex">
+  <title>가견적서</title>
+  <link rel="stylesheet" href="/css/style.css">
+  <script src="/js/roughQuote.js"></script>
+  <style>
+    body { background: var(--bg-canvas); }
+    .rq { max-width: 720px; margin: 0 auto; padding: 20px 14px 48px; }
+    .rq-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; margin-bottom: 16px; }
+    .rq-head small { color: var(--text-secondary); font-weight: 600; }
+    .rq-head h1 { margin: 4px 0 0; font-size: 26px; }
+    .rq-who { padding: 14px 16px; border-bottom: 1px solid var(--border); }
+    .rq-who strong { font-size: 17px; }
+    .rq-who div { font-size: 13px; color: var(--text-secondary); margin-top: 3px; }
+    .rq table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    .rq th { text-align: left; font-size: 12px; color: var(--text-tertiary); font-weight: 600; padding: 9px 16px; border-bottom: 1px solid var(--border); }
+    .rq td { padding: 11px 16px; border-bottom: 1px solid var(--border); }
+    .rq td:nth-child(2) { color: var(--text-secondary); font-size: 12.5px; white-space: nowrap; }
+    .rq td:first-child { word-break: keep-all; }
+    @media (max-width: 420px) { .rq th, .rq td { padding-left: 10px; padding-right: 10px; } }
+    .rq th:last-child, .rq td:last-child { text-align: right; white-space: nowrap; font-weight: 700; }
+    .rq-totals { padding: 14px 16px; background: var(--bg-subtle); display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+    .rq-totals > div { display: flex; justify-content: space-between; }
+    .rq-grand { border-top: 1px dashed var(--border-strong); padding-top: 10px; margin-top: 4px; font-weight: 700; }
+    .rq-grand strong { font-size: 22px; }
+    .rq-note { font-size: 12.5px; color: var(--text-secondary); margin: 14px 2px; line-height: 1.6; }
+    .rq-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .rq-msg { text-align: center; padding: 60px 16px; color: var(--text-secondary); }
+    @media print { .rq-actions { display: none; } body { background: #fff; } }
+  </style>
+</head>
+<body>
+  <main class="rq" id="rq"><div class="rq-msg">불러오는 중…</div></main>
+  <script>
+    (async function () {
+      const box = document.getElementById('rq');
+      const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, ch => '&#' + ch.charCodeAt(0) + ';');
+      const won = n => `${Math.round(Number(n) || 0).toLocaleString()}원`;
+      const id = new URLSearchParams(location.search).get('id') || '';
+      let json = null;
+      try {
+        const res = await fetch('/api/quotes/' + encodeURIComponent(id));
+        json = await res.json();
+      } catch (e) { json = null; }
+      const q = json && json.success ? json.quote : null;
+      const sheet = q && q.rough && q.rough.sheet;
+      if (!sheet || !sheet.rows || !sheet.rows.length) {
+        box.innerHTML = '<div class="rq-msg">가견적서를 찾을 수 없습니다.<br>업체에 다시 요청해주세요.</div>';
+        return;
+      }
+      const s = json.settings || {};
+      const at = new Date(q.rough.savedAt || Date.now());
+      const data = {
+        company: { name: s.companyName || '', phone: s.companyPhone || '', address: s.companyAddress || '' },
+        customer: { name: q.customer.name, address: q.customer.address },
+        date: `${at.getFullYear()}. ${at.getMonth() + 1}. ${at.getDate()}.`,
+        rows: sheet.rows, supply: sheet.supply, vat: sheet.vat, grand: sheet.grand
+      };
+      document.title = `${data.company.name} 가견적서`;
+      box.innerHTML = `
+        <div class="rq-head">
+          <div><small>${esc(data.company.name)}</small><h1>가견적서</h1></div>
+          <small>${esc(data.date)}</small>
+        </div>
+        <div class="card">
+          <div class="rq-who"><strong>${esc(data.customer.name)} 님</strong>${data.customer.address ? `<div>${esc(data.customer.address)}</div>` : ''}</div>
+          <table>
+            <thead><tr><th>항목</th><th>계산</th><th>금액</th></tr></thead>
+            <tbody>${data.rows.map(r => `<tr><td>${esc(r[0])}</td><td>${esc(r[1])}</td><td>${won(r[2])}</td></tr>`).join('')}</tbody>
+          </table>
+          <div class="rq-totals">
+            <div><span>공급가액</span><strong>${won(data.supply)}</strong></div>
+            <div><span>부가세 10%</span><span>${won(data.vat)}</span></div>
+            <div class="rq-grand"><span>합계 (VAT 포함)</span><strong>${won(data.grand)}</strong></div>
+          </div>
+        </div>
+        <p class="rq-note">※ 가견적입니다. 현장 실측 후 금액이 달라질 수 있습니다.${data.company.phone ? `<br>문의 ${esc(data.company.phone)}` : ''}</p>
+        <div class="rq-actions">
+          <button type="button" class="btn-outline" id="rq-pdf">PDF 저장</button>
+          <button type="button" class="btn-outline" id="rq-png">이미지 저장</button>
+        </div>`;
+      document.getElementById('rq-pdf').onclick = () => window.RoughQuote.savePdf(data);
+      document.getElementById('rq-png').onclick = () => window.RoughQuote.savePng(data);
+    })();
+  </script>
+</body>
+</html>

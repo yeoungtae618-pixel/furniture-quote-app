@@ -756,16 +756,19 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 
   // 4. 네비게이션 뷰 전환 (PC 사이드바 + 모바일 상단/하단 전환)
+  const WORK_VIEWS = ['sketch', 'formula', 'cost', 'studio', 'field'];
+  let currentView = 'orders';
+  let linkedQuote = null;
   const navViews = ['studio', 'sketch', 'formula', 'cost', 'field', 'orders', 'schedule', 'company', 'settings', 'doors'];
   // 메뉴 5개: 같은 묶음 안의 화면은 상단 작은 탭으로 전환
   const navGroups = {
-    studio: ['studio', 'field', 'formula', 'cost'],
-    sketch: ['sketch'],
+    sketch: ['sketch', 'formula', 'cost'],
+    studio: ['studio', 'field'],
     orders: ['orders', 'schedule'],
     company: ['company', 'settings', 'doors']
   };
-  const groupTitles = { studio: '견적', sketch: '사진 도면', orders: '고객', company: '설정' };
-  const subTabLabels = { orders: '고객 목록', schedule: '시공 일정', studio: '설계', field: '현장 실측', formula: '산출표', cost: '원가', company: '사업자 정보', settings: '자재 단가', doors: '도어' };
+  const groupTitles = { sketch: '가견적', studio: '본견적', orders: '고객', company: '설정' };
+  const subTabLabels = { orders: '고객 목록', schedule: '시공 일정', sketch: '사진 도면', formula: '산출표', cost: '원가', studio: '설계', field: '현장 실측', company: '사업자 정보', settings: '자재 단가', doors: '도어' };
   const groupOf = view => Object.keys(navGroups).find(g => navGroups[g].includes(view)) || view;
 
   function renderSubTabs(viewName) {
@@ -783,6 +786,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 
   function switchView(viewName) {
+    currentView = viewName;
     navViews.forEach(v => {
       const el = document.getElementById(`view-${v}`);
       if (el) el.style.display = (v === viewName) ? 'block' : 'none';
@@ -796,7 +800,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (titleEl) titleEl.innerText = groupTitles[group] || '';
     renderSubTabs(viewName);
     const linkedBar = document.getElementById('linked-order-bar');
-    if (linkedBar) linkedBar.classList.toggle('off-here', !['studio', 'field', 'sketch', 'formula', 'cost'].includes(viewName));
+    if (linkedBar) linkedBar.classList.toggle('off-here', !WORK_VIEWS.includes(viewName));
     window.scrollTo(0, 0);
 
     if (viewName === 'sketch' && typeof window.initSketchConverter === 'function') window.initSketchConverter();
@@ -843,32 +847,50 @@ document.addEventListener('DOMContentLoaded', async () => {
       this.refresh();
       syncFieldFormFromState();
     },
+    // 화면 위 고객 선택 줄 (가견적·본견적 모든 화면 공통)
     showLinked(q) {
+      if (q !== undefined) linkedQuote = q || null;
       let bar = document.getElementById('linked-order-bar');
       if (!bar) {
         bar = document.createElement('div');
         bar.id = 'linked-order-bar';
         bar.className = 'linked-order-bar';
+        bar.innerHTML = `<span class="cust-pick-label">고객</span>
+          <select id="cust-picker" class="cust-picker"></select>
+          <button type="button" class="btn-outline btn-sm" id="cust-pick-card">고객 카드</button>
+          <button type="button" class="btn-outline btn-sm" id="cust-pick-new">+ 새 고객</button>`;
         const tabs = document.getElementById('sub-tabs');
         tabs.parentNode.insertBefore(bar, tabs.nextSibling);
+        bar.querySelector('#cust-picker').addEventListener('change', (e) => {
+          const id = e.target.value;
+          if (!id) return window.woodpeckerApp.unlink();
+          if (window.CustomerHub) window.CustomerHub.linkTo(id, currentView);
+        });
+        bar.querySelector('#cust-pick-card').onclick = () => linkedQuote && window.CustomerHub && window.CustomerHub.open(linkedQuote.id);
+        bar.querySelector('#cust-pick-new').onclick = () => window.CustomerHub && window.CustomerHub.openNew(made => window.CustomerHub.linkTo(made.id, currentView));
+        bar.classList.toggle('off-here', !WORK_VIEWS.includes(currentView));
       }
-      bar.innerHTML = '';
-      bar.style.display = q ? 'flex' : 'none';
-      if (!q) return;
-      const label = document.createElement('button');
-      label.type = 'button';
-      label.className = 'linked-name';
-      label.textContent = `${q.customer.name} ${q.customer.phone || ''}`;
-      label.title = '고객 카드 열기';
-      label.onclick = () => window.CustomerHub && window.CustomerHub.open(q.id);
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'btn-outline btn-sm';
-      btn.style.width = 'auto';
-      btn.textContent = '연결 해제';
-      btn.onclick = () => window.woodpeckerApp.unlink();
-      bar.append(label, btn);
-      bar.dataset.id = q.id;
+      bar.style.display = 'flex';
+      this.renderCustomerPicker();
+    },
+    renderCustomerPicker() {
+      const sel = document.getElementById('cust-picker');
+      if (!sel) return;
+      const list = (window.CustomerHub && window.CustomerHub.list()) || [];
+      const esc = v => String(v || '').replace(/[&<>"']/g, ch => '&#' + ch.charCodeAt(0) + ';');
+      const cur = linkedQuote ? linkedQuote.id : '';
+      const items = list.filter(q => q.stage !== 'drop' || q.id === cur);
+      if (linkedQuote && !items.some(q => q.id === cur)) items.unshift(linkedQuote);
+      sel.innerHTML = '<option value="">고객 선택 안 함</option>' + items.map(q =>
+        `<option value="${esc(q.id)}">${esc(q.customer.name)}${q.customer.phone ? ' · ' + esc(q.customer.phone) : ''}</option>`).join('');
+      sel.value = cur;
+      sel.classList.toggle('empty', !cur);
+      const card = document.getElementById('cust-pick-card');
+      if (card) card.style.display = cur ? '' : 'none';
+    },
+    linkedCustomer: () => linkedQuote,
+    rememberQuote(q) {
+      if (q && linkedQuote && q.id === linkedQuote.id) linkedQuote = q;
     },
     unlink() {
       state.editingQuoteId = null;
@@ -877,6 +899,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         const el = document.getElementById(id);
         if (el) el.value = '';
       });
+      if (window.formulaDraft) window.formulaDraft.load(null, null);
       this.showLinked(null);
     },
     linkOrder(q, view) {
@@ -914,6 +937,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         this.refresh();
       }
       if (state.sketchPlan && window.restoreSketch) window.restoreSketch(state.sketchPlan);
+      if (window.formulaDraft) window.formulaDraft.load(q.rough && q.rough.formula, q.id);
       this.showLinked(q);
       switchView(view || 'studio');
     },
@@ -937,6 +961,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       return res.json();
     }
   };
+  window.woodpeckerApp.showLinked(null);
 
   window.state = state;
   window.switchView = switchView;

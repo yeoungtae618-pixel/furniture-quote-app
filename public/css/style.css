@@ -2334,3 +2334,22 @@ input[type="range"].styled-range {
   #view-cost .fx-toolbar-actions { grid-template-columns: 1fr; }
   #raw-nesting-canvas { height: 280px !important; }
 }
+
+/* 고객 선택 줄 */
+.linked-order-bar { align-items: center; }
+.cust-pick-label { font-size: 12.5px; font-weight: 700; color: var(--text-secondary); }
+.cust-picker { flex: 1; min-width: 160px; max-width: 360px; height: 36px; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: #fff; font: inherit; font-size: 14px; font-weight: 700; }
+.cust-picker.empty { color: var(--text-tertiary); font-weight: 500; }
+@media (max-width: 640px) {
+  .linked-order-bar { gap: 6px; padding: 8px 10px; flex-wrap: nowrap; }
+  .cust-picker { max-width: none; min-width: 0; }
+  .cust-pick-label { display: none; }
+  .linked-order-bar .btn-sm { padding: 6px 8px; white-space: nowrap; }
+}
+
+/* 가견적 보내기 */
+.fx-send { margin-top: 12px; }
+.fx-send-body { padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; }
+.fx-send-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.fx-send-row .btn-sm { width: 100%; }
+.fx-send button:disabled { opacity: 0.4; cursor: not-allowed; }

@@ -80,6 +80,7 @@
       counts = data.stats.stageCounts || {};
       drawFilters();
       drawList();
+      if (window.woodpeckerApp && window.woodpeckerApp.renderCustomerPicker) window.woodpeckerApp.renderCustomerPicker();
       if (document.getElementById('view-schedule').style.display !== 'none') renderCalendar();
     } catch (err) {
       toast(err.message);
@@ -137,7 +138,7 @@
   // ---------------------------------------------------------------
   // 고객 등록
   // ---------------------------------------------------------------
-  function openNew() {
+  function openNew(onMade) {
     const box = document.getElementById('cx-detail');
     box.innerHTML = `<div class="cx-panel" role="dialog" aria-label="고객 등록">
       <div class="cx-head"><strong>고객 등록</strong><button type="button" class="cx-x" data-close aria-label="닫기">×</button></div>
@@ -162,7 +163,7 @@
           siteName: val('n-site'), memo: val('n-memo'), source: 'manual', spec: {}
         });
         await load();
-        open(made.quote.id);
+        if (typeof onMade === 'function') { close(); onMade(made.quote); } else open(made.quote.id);
       } catch (err) {
         alert(err.message);
       }
@@ -283,7 +284,8 @@
         <div class="cx-section">바로 가기</div>
         <div class="cx-links">
           <button type="button" class="btn-outline btn-sm" data-act="sketch">사진 도면</button>
-          <button type="button" class="btn-outline btn-sm" data-act="studio">견적</button>
+          <button type="button" class="btn-outline btn-sm" data-act="formula">산출표·가견적</button>
+          <button type="button" class="btn-outline btn-sm" data-act="studio">본견적</button>
           <button type="button" class="btn-outline btn-sm" data-act="field">현장 실측</button>
           ${hasQuote(q) ? '<button type="button" class="btn-outline btn-sm" data-act="view">계약서</button><button type="button" class="btn-outline btn-sm" data-act="send">문자</button>' : ''}
         </div>
@@ -344,6 +346,7 @@
 
     const act = {
       sketch: () => goTo('sketch'),
+      formula: () => goTo('formula'),
       studio: () => goTo('studio'),
       field: () => goTo('field'),
       view: () => window.open('/viewer.html?id=' + encodeURIComponent(q.id), '_blank'),
@@ -393,12 +396,10 @@
     });
   }
 
-  // 고객을 연결한 채로 사진 도면 / 견적 / 현장 실측 화면으로
-  async function goTo(view) {
-    const q = current;
-    close();
+  // 고객을 연결: 사진 도면 · 산출표 · 본견적이 모두 그 고객 것으로 바뀜
+  async function linkCustomer(q, view) {
     window.woodpeckerApp.linkOrder(q, view);
-    if (view === 'sketch' && window.sketchDraft) {
+    if (window.sketchDraft) {
       let src = '';
       try { src = (await api(`/api/quotes/${q.id}/photo`)).src; } catch (e) { src = ''; }
       const plan = q.sketch || {};
@@ -409,6 +410,20 @@
         made: Boolean(plan.items && plan.items.length)
       }, src);
     }
+  }
+
+  async function goTo(view) {
+    const q = current;
+    close();
+    await linkCustomer(q, view);
+  }
+
+  async function linkTo(id, view) {
+    let q = customers.find(x => x.id === id);
+    try { q = (await api('/api/quotes/' + id)).quote; } catch (e) { /* 목록 값으로 진행 */ }
+    if (!q) return toast('고객을 찾을 수 없습니다.');
+    await linkCustomer(q, view);
+    toast(`${q.customer.name} 고객으로 바꿨습니다.`);
   }
 
   // 사진 도면에서 '만들기'를 누르면 연결된 고객에 도면과 사진 저장
@@ -473,7 +488,7 @@
     renderCalendar();
   }
 
-  window.CustomerHub = { open, load, saveSketch, renderCalendar };
+  window.CustomerHub = { open, load, saveSketch, renderCalendar, linkTo, openNew, list: () => customers };
 
   document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('cx-search').addEventListener('input', drawList);

@@ -878,9 +878,9 @@ function renderFormulaInputs(force) {
 }
 
 /* 산출표 */
-function renderFormulaSheet(q) {
+function formulaSheetRows(q) {
   const st = currentFormulaState;
-  const rows = [
+  return [
     ['씽크대 하부장', `${fxNum(q.lowerM, 2)}m × 25만`, q.lowerCost],
     ['씽크대 상부장', `${fxNum(q.upperM, 2)}m × 25만`, q.upperCost],
     ['EP 측면마감', `${q.epCount}장 × 5만`, q.epCost],
@@ -896,6 +896,28 @@ function renderFormulaSheet(q) {
     ['시공비 (일반 가구)', `${fxNum(q.generalFurnitureM, 2)}m × ${fxMan(st.installCostPerM || 50000)}`, q.generalInstallCost],
     ['시공비 (붙박이장)', `${fxNum(q.closetJa, 1)}자 × ${fxMan(q.closetInstallCostPerJa)}`, q.closetInstallCost]
   ].filter(r => r[2] > 0);
+}
+
+/* 지금 산출표를 가견적 자료로 (고객 저장 · 링크 · PNG · PDF 공용) */
+function roughQuoteData() {
+  const q = calculateStandardFormula(currentFormulaState);
+  const app = window.woodpeckerApp;
+  const settings = (app && app.getSettings && app.getSettings()) || {};
+  const cust = (app && app.linkedCustomer && app.linkedCustomer()) || null;
+  const d = new Date();
+  return {
+    company: { name: settings.companyName || '', phone: settings.companyPhone || '', address: settings.companyAddress || '' },
+    customer: cust ? { name: cust.customer.name, phone: cust.customer.phone, address: cust.customer.address } : { name: '', phone: '', address: '' },
+    date: `${d.getFullYear()}. ${d.getMonth() + 1}. ${d.getDate()}.`,
+    rows: formulaSheetRows(q),
+    supply: q.supplyTotal,
+    vat: q.vat,
+    grand: q.grandTotal
+  };
+}
+
+function renderFormulaSheet(q) {
+  const rows = formulaSheetRows(q);
 
   const body = document.getElementById('fx-sheet-body');
   if (body) {
@@ -918,6 +940,7 @@ function initFormulaEngine() {
   if (!view) return;
   // 화면을 다시 열 때는 입력값을 유지하고 다시 그리기만 한다
   if (formulaReady) {
+    refreshRoughSend();
     renderFormulaInputs(true);
     updateFormulaSimulation();
     return;
@@ -1025,12 +1048,115 @@ function initFormulaEngine() {
     mobileTotal.addEventListener('click', () => document.getElementById('fx-sheet')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
   }
 
+  bindRoughSend();
   renderFormulaInputs(true);
   updateFormulaSimulation();
 }
 
+/* 가견적 보내기: 링크(문자/복사) · PDF · PNG */
+function roughLink() {
+  const id = window.state && window.state.editingQuoteId;
+  return id ? `${location.origin}/rough.html?id=${encodeURIComponent(id)}` : '';
+}
+
+function refreshRoughSend() {
+  const cust = window.woodpeckerApp && window.woodpeckerApp.linkedCustomer && window.woodpeckerApp.linkedCustomer();
+  const who = document.getElementById('fx-send-who');
+  const note = document.getElementById('fx-send-note');
+  const linked = !!(cust && window.state && window.state.editingQuoteId);
+  if (who) who.textContent = linked ? `${cust.customer.name} 고객에 자동 저장 중` : '고객을 고르면 자동 저장돼요';
+  if (note) note.textContent = linked ? (cust.customer.phone ? `문자는 ${cust.customer.phone} 으로 갑니다.` : '고객 휴대전화가 없어 문자는 못 보내요. 링크 복사를 쓰세요.') : '링크는 위에서 고객을 고른 뒤 보낼 수 있어요.';
+  ['fx-send-sms', 'fx-send-copy'].forEach(id => { const b = document.getElementById(id); if (b) b.disabled = !linked; });
+  const sms = document.getElementById('fx-send-sms');
+  if (sms && linked && !cust.customer.phone) sms.disabled = true;
+}
+
+function bindRoughSend() {
+  const toast = (m) => typeof showToast === 'function' && showToast(m);
+  const needRows = () => {
+    if (calculateStandardFormula(currentFormulaState).supplyTotal > 0) return true;
+    toast('산출표에 치수를 먼저 넣어주세요.');
+    return false;
+  };
+  const byId = (id) => document.getElementById(id);
+  if (byId('fx-send-png')) byId('fx-send-png').onclick = () => { if (needRows()) window.RoughQuote.savePng(roughQuoteData()); };
+  if (byId('fx-send-pdf')) byId('fx-send-pdf').onclick = () => { if (needRows()) window.RoughQuote.savePdf(roughQuoteData()); };
+  if (byId('fx-send-copy')) byId('fx-send-copy').onclick = async () => {
+    if (!needRows()) return;
+    try {
+      await saveRoughNow();
+      const link = roughLink();
+      try { await navigator.clipboard.writeText(link); toast('링크를 복사했습니다.'); } catch (e) { prompt('아래 링크를 복사하세요.', link); }
+    } catch (err) { alert(err.message); }
+  };
+  if (byId('fx-send-sms')) byId('fx-send-sms').onclick = async () => {
+    if (!needRows()) return;
+    const cust = window.woodpeckerApp.linkedCustomer();
+    if (!cust || !cust.customer.phone) return;
+    const data = roughQuoteData();
+    const company = data.company.name || '';
+    const text = `[${company}] ${cust.customer.name}님 가견적입니다.\n합계 ${data.grand.toLocaleString()}원 (VAT 포함)\n${roughLink()}`;
+    if (!confirm(`${cust.customer.phone} 으로 아래 문자를 보낼까요?\n\n${text}`)) return;
+    try {
+      await saveRoughNow();
+      const res = await window.woodpeckerApp.sendSms(cust.customer.phone, text);
+      alert(res.success ? '문자 발송이 접수되었습니다.' : (res.message || '문자 발송 실패'));
+    } catch (err) { alert(err.message); }
+  };
+  refreshRoughSend();
+}
+
+/* 연결된 고객에 산출표 자동 저장 */
+let roughSaveTimer = null;
+let roughSavedKey = '';
+let roughSaveQuiet = false;
+
+function roughPayload() {
+  const data = roughQuoteData();
+  return { formula: jobOnly(currentFormulaState), sheet: { rows: data.rows, supply: data.supply, vat: data.vat, grand: data.grand } };
+}
+
+async function saveRoughNow() {
+  clearTimeout(roughSaveTimer);
+  const id = window.state && window.state.editingQuoteId;
+  if (!id) return false;
+  const payload = roughPayload();
+  const key = id + JSON.stringify(payload.formula);
+  if (key === roughSavedKey) return true;
+  const res = await fetch('/api/quotes/' + id, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ rough: { ...payload, savedAt: new Date().toISOString() } })
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok || !json.success) throw new Error(json.message || '산출표 저장 실패');
+  roughSavedKey = key;
+  if (window.woodpeckerApp && window.woodpeckerApp.rememberQuote) window.woodpeckerApp.rememberQuote(json.quote);
+  return true;
+}
+
+function scheduleRoughSave() {
+  if (roughSaveQuiet || !window.state || !window.state.editingQuoteId) return;
+  clearTimeout(roughSaveTimer);
+  roughSaveTimer = setTimeout(() => {
+    saveRoughNow().catch(err => { if (typeof showToast === 'function') showToast(err.message); });
+  }, 1200);
+}
+
 window.formulaDraft = {
   get: () => (formulaReady ? { ...currentFormulaState } : null),
+  // 고객을 고르면 그 고객의 산출표로 바꾸기 (없으면 빈 산출표)
+  load(saved, quoteId) {
+    initFormulaEngine();
+    roughSaveQuiet = true;
+    currentFormulaState = { ...currentFormulaState, ...blankJob(), ...jobOnly(saved || {}) };
+    renderFormulaInputs(true);
+    updateFormulaSimulation();
+    roughSaveQuiet = false;
+    roughSavedKey = quoteId ? quoteId + JSON.stringify(jobOnly(currentFormulaState)) : '';
+    refreshRoughSend();
+    if (document.getElementById('view-cost')?.style.display !== 'none' && costReady) updateCostView();
+  },
   set(saved) {
     initFormulaEngine();
     currentFormulaState = { ...currentFormulaState, ...blankJob(), ...jobOnly(saved) };
@@ -1101,6 +1227,7 @@ function syncFormulaFromCurrentStudio() {
 function updateFormulaSimulation() {
   const stdQuote = calculateStandardFormula(currentFormulaState);
   renderFormulaSheet(stdQuote);
+  scheduleRoughSave();
   // 자동 계산 칸의 안내값(placeholder)과 힌트 갱신
   renderFormulaInputs(false);
 }
@@ -1221,6 +1348,8 @@ function updateNestingCanvasView() {
 if (typeof window !== 'undefined') {
   window.initFormulaEngine = initFormulaEngine;
   window.initCostView = initCostView;
+  window.roughQuoteData = roughQuoteData;
+  window.saveRoughNow = saveRoughNow;
   window.calculateStandardFormula = calculateStandardFormula;
   window.nestPartsOnRawBoards = nestPartsOnRawBoards;
   window.calculateRawBoardCostComparison = calculateRawBoardCostComparison;
