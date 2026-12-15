@@ -1303,14 +1303,14 @@ app.post('/api/sketch/analyze', async (req, res) => {
       }
 
       let lastErr = null;
-      const deadline = Date.now() + 75000;
+      const deadline = Date.now() + 150000; // 칸이 많은 ㄱ자 도면은 답이 길어 1분 넘게 걸림
       for (const modelName of models) {
         if (Date.now() > deadline) break;
         try {
           const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${encodeURIComponent(cfg.apiKey)}`;
           const gemRes = await fetch(url, {
             method: 'POST',
-            signal: AbortSignal.timeout(60000),
+            signal: AbortSignal.timeout(Math.max(20000, Math.min(120000, deadline - Date.now()))),
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               contents: [{

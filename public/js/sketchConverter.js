@@ -599,7 +599,7 @@
       job.xhr = xhr;
       xhr.open('POST', '/api/sketch/analyze');
       xhr.setRequestHeader('Content-Type', 'application/json');
-      xhr.timeout = 150000;
+      xhr.timeout = 200000;
       xhr.upload.onprogress = e => {
         if (e.lengthComputable && job.step === 1) readStep(job, 1, Math.round(e.loaded / e.total * 100) + '%');
       };
@@ -677,7 +677,7 @@
       try {
         const ctrl = new AbortController();
         job.directAbort = () => ctrl.abort();
-        const timer = setTimeout(() => ctrl.abort(), 90000);
+        const timer = setTimeout(() => ctrl.abort(), 150000);
         const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${keyQ}`, {
           method: 'POST', headers: { 'Content-Type': 'application/json' }, body, signal: ctrl.signal
         }).finally(() => clearTimeout(timer));
