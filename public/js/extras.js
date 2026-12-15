@@ -150,42 +150,7 @@
     };
   }
 
-  // W·F 업체 로그인 비밀번호 (대표만)
-  async function loadRoles() {
-    if (window.WP_ROLE && window.WP_ROLE !== 'admin') return;
-    try {
-      const r = await api('/api/roles');
-      ['w', 'f'].forEach(k => {
-        const el = document.getElementById(`role-${k}-state`);
-        if (el) el.textContent = r[k] ? '설정됨' : '미설정';
-      });
-    } catch (err) { console.error(err); }
-  }
-
-  function bindRoles() {
-    document.querySelectorAll('[data-role-save]').forEach(b => b.addEventListener('click', async () => {
-      const k = b.dataset.roleSave;
-      const input = document.getElementById(`role-${k}-pass`);
-      if (!input.value) return toast('비밀번호를 넣어주세요.');
-      try {
-        await api('/api/roles', 'POST', { role: k, password: input.value });
-        input.value = '';
-        await loadRoles();
-        toast(`${k.toUpperCase()} 업체 비밀번호를 저장했습니다.`);
-      } catch (err) { alert(err.message); }
-    }));
-    document.querySelectorAll('[data-role-clear]').forEach(b => b.addEventListener('click', async () => {
-      const k = b.dataset.roleClear;
-      if (!confirm(`${k.toUpperCase()} 업체 로그인을 끌까요? (그 비밀번호로는 못 들어옵니다)`)) return;
-      try {
-        await api('/api/roles', 'POST', { role: k, password: '' });
-        await loadRoles();
-        toast('껐습니다.');
-      } catch (err) { alert(err.message); }
-    }));
-  }
-
-  // F 업체(제작사) 비공개 정보 (대표만)
+  // FIANCE 가구(제작사) 비공개 정보 (대표만)
   async function loadPartner() {
     if (window.WP_ROLE && window.WP_ROLE !== 'admin') return;
     try {
@@ -208,7 +173,7 @@
       document.querySelectorAll('[data-partner]').forEach(el => { body[el.dataset.partner] = el.value; });
       try {
         await api('/api/partner', 'POST', body);
-        toast('F 업체 정보를 저장했습니다. (대표만 보임)');
+        toast('FIANCE 가구 정보를 저장했습니다. (대표만 보임)');
       } catch (err) { alert(err.message); }
     };
   }
@@ -217,8 +182,6 @@
     bindSms();
     bindPartner();
     document.addEventListener('click', e => { if (e.target.closest && e.target.closest('[data-nav="company"]')) loadPartner(); });
-    bindRoles();
-    document.addEventListener('click', e => { if (e.target.closest && e.target.closest('[data-nav="company"]')) loadRoles(); });
     document.addEventListener('click', e => { if (e.target.closest && e.target.closest('[data-nav="company"]')) loadSmsConfig(); });
   });
 

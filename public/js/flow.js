@@ -70,7 +70,7 @@
     const shape = { I: '일자', L: 'ㄱ자', U: 'ㄷ자' }[f.sinkShape] || '';
     const dims = f.sinkMainW ? `${shape} 가로 ${Number(f.sinkMainW).toLocaleString()}${f.sinkSubW && f.sinkShape !== 'I' ? ` · 날개 ${Number(f.sinkSubW).toLocaleString()}` : ''}${f.sinkSub2W && f.sinkShape === 'U' ? ` · 날개2 ${Number(f.sinkSub2W).toLocaleString()}` : ''}mm` : '';
     const prev = cust.po && cust.po.request ? cust.po.request : '';
-    const box = modal('F 업체에 발주서 보내기', `
+    const box = modal('FIANCE 가구에 발주서 보내기', `
       <div class="flow-sum">
         <div><span>고객</span><b>${esc(cust.customer.name)}</b> ${esc(cust.customer.phone)}</div>
         <div><span>현장</span>${esc(cust.customer.address || '주소 없음')}</div>
@@ -89,7 +89,7 @@
         if (app.rememberQuote) app.rememberQuote(json.quote);
         if (window.CustomerHub && window.CustomerHub.load) window.CustomerHub.load();
         close();
-        toast('F 업체에 발주서를 보냈습니다.');
+        toast('FIANCE 가구에 발주서를 보냈습니다.');
       } catch (err) {
         alert(err.message);
         btn.disabled = false;
@@ -151,7 +151,7 @@
   const VIEWS = {
     // F: 발주 받은 건 → 실측
     'flow-measure': {
-      intro: 'W 업체가 보낸 발주서입니다. 도면을 보고 현장 실측을 한 뒤 "실측 끝"을 누르세요.',
+      intro: 'Woodpecker가 보낸 발주서입니다. 도면을 보고 현장 실측을 한 뒤 "실측 끝"을 누르세요.',
       html(list) {
         const todo = list.filter(q => q.po && q.po.status !== 'confirmed' && !q.po.measuredAt);
         const done = list.filter(q => q.po && q.po.status !== 'confirmed' && q.po.measuredAt);
@@ -225,7 +225,7 @@
     },
     // W(대표): 계약
     'flow-contract': {
-      intro: 'F 업체의 발주 확정서가 오면 고객에게 계약서를 보내세요. 고객이 링크에서 서명하면 여기로 들어옵니다.',
+      intro: 'FIANCE 가구의 발주 확정서가 오면 고객에게 계약서를 보내세요. 고객이 링크에서 서명하면 여기로 들어옵니다.',
       html(list) {
         const wait = list.filter(q => q.po && q.po.status !== 'confirmed');
         const ready = list.filter(q => q.poConfirm && q.status === 'pending' && !q.contractSentAt);
@@ -244,7 +244,7 @@
             tag: '서명 ' + day(q.signedAt), when: '',
             actions: btn('contract', '계약서 보기') + btn('paid', '계약금 입금 확인', true)
           }))
-          + section('F 업체 실측·실견적 중', wait, q => card(q, { tag: q.po.measuredAt ? '실측 끝' : '실측 전', tagClass: 'muted', when: '발주 ' + day(q.po.sentAt), sheet: true }))
+          + section('FIANCE 가구 실측·실견적 중', wait, q => card(q, { tag: q.po.measuredAt ? '실측 끝' : '실측 전', tagClass: 'muted', when: '발주 ' + day(q.po.sentAt), sheet: true }))
           + section('계약 완료 (최근)', paid, q => card(q, { tag: '계약금 입금', when: day(q.paidAt), actions: btn('contract', '계약서 보기') }));
       }
     },

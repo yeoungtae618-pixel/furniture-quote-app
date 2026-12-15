@@ -846,8 +846,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     const pc = document.querySelector('.sidebar .nav-menu');
     const mob = document.querySelector('.mobile-bottom-nav');
     const switcher = ROLE === 'admin'
-      ? `<div class="side-switch" role="group" aria-label="화면 고르기"><button type="button" data-side="w" class="${side === 'w' ? 'on' : ''}">W 업체</button><button type="button" data-side="f" class="${side === 'f' ? 'on' : ''}">F 업체</button></div>`
-      : `<div class="side-badge">${ROLE === 'w' ? 'W 업체' : 'F 업체'}</div>`;
+      ? `<div class="side-switch" role="group" aria-label="화면 고르기"><button type="button" data-side="w" class="${side === 'w' ? 'on' : ''}">Woodpecker</button><button type="button" data-side="f" class="${side === 'f' ? 'on' : ''}">FIANCE 가구</button></div>`
+      : `<div class="side-badge">${ROLE === 'w' ? 'Woodpecker' : 'FIANCE 가구'}</div>`;
     if (pc) pc.innerHTML = switcher + list.map(g => `<button class="nav-item" data-nav="${g.key}">${svg(g.icon)}${g.label}</button>`).join('');
     if (mob) mob.innerHTML = list.map(g => `<button class="mobile-nav-btn" data-nav="${g.key}">${svg(g.icon)}<span>${g.label}</span></button>`).join('');
     const mh = document.querySelector('.mobile-header');
