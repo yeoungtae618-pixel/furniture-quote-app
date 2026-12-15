@@ -991,6 +991,12 @@ function normalizeSketchAnalysis(parsed) {
     it.src.segments = !segs.length ? 'none' : (segs.every(g => g.read) ? 'read' : 'guess');
     // 칸에 코너가 있는데 모양을 '일자'로 답한 경우 → ㄱ자로 맞춘다 (2D·3D가 같은 모양을 그리도록)
     const cornerSide = segs.length && segs[0].t === 'corner' ? 'L' : (segs.length && segs[segs.length - 1].t === 'corner' ? 'R' : null);
+    // 칸에서 코너가 반대쪽 끝에 있으면 ㄱ자 방향도 칸에 맞춘다 (AI가 L이라 답하고 코너는 오른쪽에 적는 경우)
+    if (cornerSide && (it.layout === 'L' || it.layout === 'R') && it.layout !== cornerSide && !(segs[0].t === 'corner' && segs[segs.length - 1].t === 'corner')) {
+      it.notes = (it.notes ? it.notes + ' / ' : '') + `AI가 꺾인 쪽을 ${it.layout === 'L' ? '왼쪽' : '오른쪽'}이라 했지만 칸의 코너가 ${cornerSide === 'L' ? '왼쪽' : '오른쪽'} 끝에 있어 맞춤`;
+      it.layout = cornerSide;
+      it.src.layout = 'guess';
+    }
     if (cornerSide && it.layout === 'I') {
       const corner = cornerSide === 'L' ? segs[0] : segs[segs.length - 1];
       it.layout = cornerSide;
