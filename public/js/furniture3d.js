@@ -1234,6 +1234,27 @@ class Furniture3DEngine {
     return list.length && Math.abs(sum - total) <= total * 0.1 ? list : null;
   }
 
+  // 상부장 칸 목록(사진에서 읽은 것). 없거나 전체 가로와 크게 다르면 null → 하부장 칸을 따라감
+  upperModules(startX, width) {
+    const segs = this.spec.upperSegments;
+    if (!Array.isArray(segs) || !segs.length) return null;
+    let list = segs.filter(g => g && Number(g.w) > 0).map(g => ({ t: String(g.t || 'door'), w: Number(g.w) }));
+    const sum0 = list.reduce((a, g) => a + g.w, 0);
+    const total = Number(this.spec.totalWidth) || sum0;
+    if (!list.length || Math.abs(sum0 - total) > total * 0.1) return null;
+    const lt = this.spec.layoutType;
+    if ((lt === 'l_left' || lt === 'u_shape' || lt === 'u_peninsula') && list[0].t === 'corner') list = list.slice(1);
+    if ((lt === 'l_right' || lt === 'u_shape') && list.length && list[list.length - 1].t === 'corner') list = list.slice(0, -1);
+    const sum = list.reduce((a, g) => a + g.w, 0) || 1;
+    let x = startX;
+    return list.map(g => {
+      const w = g.w / sum * width;
+      const out = { width: w, isHood: g.t === 'hood', isFiller: w < 0.15 || g.t === 'filler', isOpen: g.t === 'open', x0: x };
+      x += w;
+      return out;
+    });
+  }
+
   // 하부장 메인 줄의 칸 배치 [{ type, x0, w }] (startX부터 width만큼)
   runModules(startX, width) {
     const TYPE = { sink: 'sink', cook: 'cooktop', drawer: 'prep', prep: 'prep' };
@@ -3305,7 +3326,7 @@ class Furniture3DEngine {
     const ceilH = Math.max(lowerH + midwayH + upperH + 0.05, this.spec.ceilingHeight / 1000);
     const isChimney = this.spec.hoodType === 'chimney';
 
-    const modules = this.runModules(startX, totalW).map(m => ({ width: m.w, isHood: m.type === 'cooktop', isFiller: m.w < 0.15 || m.type === 'filler' }));
+    const modules = this.upperModules(startX, totalW) || this.runModules(startX, totalW).map(m => ({ width: m.w, isHood: m.type === 'cooktop', isFiller: m.w < 0.15 || m.type === 'filler' }));
 
     let curX = startX;
 
@@ -3313,7 +3334,9 @@ class Furniture3DEngine {
       const bayW = mod.width;
       const cx = curX + bayW / 2;
 
-      if (mod.isFiller) {
+      if (mod.isOpen) {
+        // 빈칸: 상부장 없음
+      } else if (mod.isFiller) {
         const fp = new THREE.Mesh(new THREE.BoxGeometry(Math.max(0.004, bayW - 0.004), upperH, 0.018), this.doorMat);
         fp.position.set(cx, upperY, upperD + 0.009);
         this.kitchenGroup.add(fp);
@@ -3708,7 +3731,7 @@ class Furniture3DEngine {
     const roomKeys = new Set(['layoutType', 'sideLength', 'totalWidth', 'ceilingHeight', 'wallDesign', 'floorDesign']);
     const kitchenKeys = new Set([
       'category', 'wardrobeDepth', 'islandDepth', 'layoutType', 'sideLength', 'wingHasUpper',
-      'totalWidth', 'ceilingHeight', 'lowerHeight', 'lowerDepth', 'sinkBayWidth', 'prepBayWidth', 'cooktopBayWidth', 'bayOrder', 'segments',
+      'totalWidth', 'ceilingHeight', 'lowerHeight', 'lowerDepth', 'sinkBayWidth', 'prepBayWidth', 'cooktopBayWidth', 'bayOrder', 'segments', 'upperSegments',
       'tallCabinet', 'tallCabinetWidth', 'tallCabinetType',
       'upperHeight', 'upperDepth', 'midwayHeight', 'hasUpperCabinets',
       'doorColor', 'doorStyle', 'countertopType', 'handleType', 'handleColor',

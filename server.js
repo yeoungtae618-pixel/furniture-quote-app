@@ -817,6 +817,9 @@ const SKETCH_PROMPT = `당신은 대한민국 맞춤 가구·인테리어 30년 
      각 칸은 { "t": 종류, "w": 폭mm, "read": 사진에 숫자로 적혀 있으면 true }. 종류는 다음 중 하나:
      "corner"(ㄱ자 코너 부분), "sink"(개수대), "cook"(가스레인지/인덕션 칸), "drawer"(서랍), "door"(일반 수납 문), "filler"(마감재·휠라, 보통 20~100mm), "open"(빈칸·오픈), "dishwasher"(식기세척기)
      칸 폭의 합은 w와 같아야 합니다. 칸 구분이 안 보이면 빈 배열 []로 두세요.
+   - upperSegments: 상부장 정면을 왼쪽부터 오른쪽까지 칸으로 나눈 목록. 형식은 segments와 같고 종류는 "door"(상부장 문), "hood"(후드가 들어가는 칸), "open"(상부장 없는 빈칸), "filler"(마감), "corner"(코너). 합은 w와 같아야 합니다. 상부장 칸 치수가 적혀 있으면 빠짐없이 적으세요. 상부장이 없거나 칸 구분이 안 보이면 [].
+   - hoodType: 후드가 상부장 안에 들어가면(히든·빌트인·슬라이딩 후드) "hidden", 벽에 거는 침니 후드면 "chimney", 언급이 없으면 null.
+   - 상부장 높이·깊이가 적혀 있으면 upperH·upperD에 꼭 적고 read에 넣으세요.
    - 꺾인 쪽(sideLength 방향)의 칸 치수와 메모는 notes에 적으세요.
 9. 값의 출처를 정직하게 표시하세요. 이 표시를 보고 사용자가 스케치에 무엇을 더 적어야 할지 판단합니다.
    - read: 사진에 숫자나 글씨로 직접 적혀 있어서 읽은 항목 이름 목록 (예: ["w", "h", "cooktopType"])
@@ -854,6 +857,8 @@ const SKETCH_PROMPT = `당신은 대한민국 맞춤 가구·인테리어 30년 
       "cookW": 600,
       "cooktopType": "gas",
       "segments": [{ "t": "corner", "w": 600, "read": true }, { "t": "sink", "w": 900, "read": true }, { "t": "cook", "w": 600, "read": true }],
+      "upperSegments": [{ "t": "corner", "w": 600, "read": true }, { "t": "door", "w": 900, "read": true }, { "t": "hood", "w": 600, "read": true }],
+      "hoodType": "hidden",
       "x": 0,
       "y": 0,
       "rot": 0,
@@ -884,7 +889,7 @@ function sourceMap(raw, keys) {
   return src;
 }
 
-const SEG_TYPES = ['corner', 'sink', 'cook', 'drawer', 'door', 'filler', 'open', 'dishwasher'];
+const SEG_TYPES = ['corner', 'sink', 'cook', 'drawer', 'door', 'filler', 'open', 'dishwasher', 'hood'];
 function normSegments(list) {
   if (!Array.isArray(list)) return [];
   return list.map(g => ({
@@ -906,7 +911,7 @@ function normalizeSketchAnalysis(parsed) {
     const w = toMm(it.w);
     const keys = ['w', 'd', 'h', 'x', 'y', 'rot'];
     if (['L', 'R', 'U'].includes(it.layout)) keys.push('sideLength');
-    if (cat === 'sink') keys.push('hasUpper', 'upperH', 'upperD', 'midH', 'sinkPos', 'sinkW', 'cookPos', 'cookW', 'cooktopType');
+    if (cat === 'sink') keys.push('hasUpper', 'upperH', 'upperD', 'midH', 'sinkPos', 'sinkW', 'cookPos', 'cookW', 'cooktopType', 'hoodType');
     const pos = v => (Number.isFinite(toMm(v)) && toMm(v) >= 0 ? toMm(v) : null);
     return {
       id: 'sk_ai_' + Date.now() + '_' + idx,
@@ -927,7 +932,9 @@ function normalizeSketchAnalysis(parsed) {
         cookPos: pos(it.cookPos),
         cookW: pos(it.cookW) || null,
         cooktopType: ['gas', 'induction'].includes(it.cooktopType) ? it.cooktopType : null,
-        segments: normSegments(it.segments)
+        segments: normSegments(it.segments),
+        upperSegments: normSegments(it.upperSegments),
+        hoodType: ['hidden', 'chimney'].includes(it.hoodType) ? it.hoodType : null
       } : {}),
       sideLength: Math.max(0, toMm(it.sideLength) || 0),
       x: Number.isFinite(toMm(it.x)) ? toMm(it.x) : null,
@@ -951,6 +958,19 @@ function normalizeSketchAnalysis(parsed) {
     if (it.category !== 'sink') return;
     const segs = it.segments || [];
     it.src.segments = !segs.length ? 'none' : (segs.every(g => g.read) ? 'read' : 'guess');
+    const ups = it.upperSegments || [];
+    it.src.upperSegments = !ups.length ? 'none' : (ups.every(g => g.read) ? 'read' : 'guess');
+    if (ups.length) {
+      const us = ups.reduce((a, g) => a + g.w, 0);
+      if (Math.abs(us - it.w) > 5) {
+        it.uncertain = true;
+        it.notes = (it.notes ? it.notes + ' / ' : '') + `상부장 칸 합계 ${us}mm가 전체 ${it.w}mm와 다름`;
+      }
+      if (ups.some(g => g.t === 'hood') && !it.hoodType) {
+        it.hoodType = 'hidden';
+        it.src.hoodType = 'guess';
+      }
+    }
     if (!segs.length) return;
     const sum = segs.reduce((a, g) => a + g.w, 0);
     if (Math.abs(sum - it.w) > 5) {

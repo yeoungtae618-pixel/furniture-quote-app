@@ -917,8 +917,9 @@
   }
 
   // 값 출처 표시: 사진에서 읽음 / AI가 짐작 / 사진에 없어 기본값 / 직접 입력
-  const SEG_NAMES = { corner: '코너', sink: '개수대', cook: '가스대', drawer: '서랍', door: '수납', filler: '마감', open: '빈칸', dishwasher: '식세기' };
+  const SEG_NAMES = { corner: '코너', sink: '개수대', cook: '가스대', drawer: '서랍', door: '수납', filler: '마감', open: '빈칸', dishwasher: '식세기', hood: '후드' };
   const SEG_ALIAS = [
+    [/후드/, 'hood'],
     [/코너|꺾/, 'corner'], [/개수|싱크|씽크|볼/, 'sink'], [/가스|가열|인덕션|쿡|화구|하이라이트/, 'cook'], [/서랍/, 'drawer'],
     [/마감|휠라|필러|filler/i, 'filler'], [/빈|오픈|open/i, 'open'], [/식세|식기/, 'dishwasher'], [/수납|도어|문|장/, 'door']
   ];
@@ -936,7 +937,7 @@
   const FIELD_LABELS = {
     w: '가로', d: '깊이', h: '높이', x: '방 안 위치(왼쪽에서)', y: '방 안 위치(위에서)', rot: '등 대는 벽',
     sideLength: '꺾인 길이', hasUpper: '상부장 유무', upperH: '상부장 높이', upperD: '상부장 깊이', midH: '상판~상부장 벽 높이',
-    segments: '칸 나누기', sinkPos: '개수대 위치', sinkW: '개수대 폭', cookPos: '가열대 위치', cookW: '가열대 폭', cooktopType: '가스/인덕션 종류',
+    segments: '칸 나누기', upperSegments: '상부장 칸 나누기', hoodType: '후드 종류', sinkPos: '개수대 위치', sinkW: '개수대 폭', cookPos: '가열대 위치', cookW: '가열대 폭', cooktopType: '가스/인덕션 종류',
     layout: 'ㄱ자 방향', width: '방 가로', depth: '방 세로', ceilingHeight: '천장 높이'
   };
 
@@ -953,13 +954,26 @@
       if (!segs.some(g => g.t === 'cook')) out.push('칸 나누기에 가스대가 없어 가스대를 그리지 않음');
       if (!segs.some(g => g.t === 'sink')) out.push('칸 나누기에 개수대가 없어 개수대를 그리지 않음');
       if (!item.cooktopType) out.push('가열대 종류를 모르면 "3구 인덕션"으로 표시');
+      upperNotes(item, out);
       return out;
     }
     if (missing(item.sinkW) || missing(item.cookW)) out.push('칸 폭을 가로의 개수대 37% · 가열대 33% · 나머지 조리대로 자동 분할');
     if (missing(item.cookPos)) out.push('가열대를 오른쪽 끝에 배치');
     else out.push('칸 나누기가 없어 개수대·가열대 위치로 순서만 맞추고, 남는 폭은 조리대 한 칸으로 그림');
     if (!item.cooktopType) out.push('가열대 종류를 모르면 "3구 인덕션"으로 표시');
+    upperNotes(item, out);
     return out;
+  }
+
+  function upperNotes(item, out) {
+    if (item.hasUpper === false) return;
+    const ups = item.upperSegments || [];
+    if (!ups.length) out.push('상부장 칸 나누기가 없어 하부장 칸에 맞춰 상부장을 그림 (후드는 가스대 위)');
+    else {
+      const sum = ups.reduce((a, g) => a + g.w, 0);
+      if (Math.abs(sum - item.w) > item.w * 0.1) out.push(`상부장 칸 합계 ${sum}mm가 가로 ${item.w}mm와 많이 달라서 상부장 칸 나누기를 쓰지 않음`);
+      if (!ups.some(g => g.t === 'hood')) out.push('상부장 칸 나누기에 후드가 없어 후드를 그리지 않음');
+    }
   }
 
   function renderSourceSummary() {
@@ -1033,6 +1047,8 @@
           ${item.category === 'sink' ? `<label class="src-field${item.src && item.src.hasUpper ? ' src-' + item.src.hasUpper : ''}">상부장${tag(item, 'hasUpper')}<select data-k="hasUpper" class="form-control">${options({ 1: '있음', 0: '없음' }, item.hasUpper === false ? 0 : 1)}</select></label>${num('상부 높이', 'upperH', item.upperH || 700, item)}${num('상부 깊이', 'upperD', item.upperD || 350, item)}${num('벽면 높이', 'midH', item.midH || 650, item)}
           ${num('개수대 중심', 'sinkPos', item.sinkPos, item)}${num('개수대 폭', 'sinkW', item.sinkW, item)}${num('가열대 중심', 'cookPos', item.cookPos, item)}${num('가열대 폭', 'cookW', item.cookW, item)}
           <label class="src-field seg-field${item.src && item.src.segments ? ' src-' + item.src.segments : ''}">칸 나누기 (왼쪽부터, 예: 코너 600, 개수대 900, 서랍 500, 가스대 600, 마감 20)${tag(item, 'segments')}<input type="text" data-k="segments" class="form-control" value="${esc(segText(item.segments))}" placeholder="비우면 개수대·조리대·가스대 3칸으로 자동"></label>
+          <label class="src-field seg-field${item.src && item.src.upperSegments ? ' src-' + item.src.upperSegments : ''}">상부장 칸 나누기 (왼쪽부터, 예: 코너 600, 수납 900, 후드 600)${tag(item, 'upperSegments')}<input type="text" data-k="upperSegments" class="form-control" value="${esc(segText(item.upperSegments))}" placeholder="비우면 하부장 칸에 맞춰 그림"></label>
+          <label class="src-field${item.src && item.src.hoodType ? ' src-' + item.src.hoodType : ''}">후드${tag(item, 'hoodType')}<select data-k="hoodType" class="form-control">${options({ '': '모름', hidden: '상부장 안 (히든)', chimney: '침니 (벽걸이)' }, item.hoodType || '')}</select></label>
           <label class="src-field${item.src && item.src.cooktopType ? ' src-' + item.src.cooktopType : ''}">가열대 종류${tag(item, 'cooktopType')}<select data-k="cooktopType" class="form-control">${options({ '': '모름', gas: '가스레인지', induction: '인덕션' }, item.cooktopType || '')}</select></label>` : ''}
           ${num('왼쪽에서', 'x', item.x, item)}${num('위에서', 'y', item.y, item)}
           <label class="src-field${item.src && item.src.rot ? ' src-' + item.src.rot : ''}">벽면${tag(item, 'rot')}<select data-k="rot" class="form-control">${options({ 0: '위쪽 벽', 90: '왼쪽 벽', 180: '아래쪽 벽', 270: '오른쪽 벽' }, item.rot || 0)}</select></label>
@@ -1047,6 +1063,8 @@
           else if (['x', 'y', 'sinkPos', 'sinkW', 'cookPos', 'cookW'].includes(key)) item[key] = el.value === '' ? null : Math.max(0, parseInt(el.value, 10) || 0);
           else if (key === 'cooktopType') item[key] = el.value || null;
           else if (key === 'segments') item.segments = parseSegText(el.value);
+          else if (key === 'upperSegments') item.upperSegments = parseSegText(el.value).map(g => (g.t === 'door' || g.t === 'hood' || g.t === 'open' || g.t === 'filler' || g.t === 'corner') ? g : { ...g, t: 'door' });
+          else if (key === 'hoodType') item.hoodType = el.value || null;
           else item[key] = el.value;
           if (item.src && item.src[key] !== undefined) {
             item.src[key] = 'user';
@@ -1343,6 +1361,8 @@
             upperDepth: isSink ? it.upperD : 350,
             midwayHeight: isSink ? it.midH : 650,
             segments: segs ? segs.map(g => ({ t: g.t, w: g.w })) : null,
+            upperSegments: isSink && (it.upperSegments || []).length ? it.upperSegments.map(g => ({ t: g.t, w: g.w })) : null,
+            ...(isSink && it.hoodType ? { hoodType: it.hoodType } : {}),
             bayOrder: bayOrder,
             ...(isSink && it.cooktopType ? { cooktopType: it.cooktopType === 'gas' ? 'gas_3' : (base.cooktopType === 'gas_3' ? 'black_ind' : base.cooktopType) } : {}),
             floorPos: { x: p.x, y: p.y, rot: p.rot, w: it.w, d: it.d, roomW: room.width, roomD: room.depth }
