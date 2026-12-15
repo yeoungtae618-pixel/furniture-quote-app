@@ -795,6 +795,15 @@ const SKETCH_PROMPT = `당신은 대한민국 맞춤 가구·인테리어 30년 
 5. 꺾인 쪽이 왼쪽인 ㄱ자는 layout "L", 오른쪽이면 "R", ㄷ자는 "U"로 하고 꺾인 쪽 길이를 sideLength에 적으세요.
 6. 글씨가 흐리거나 추정한 치수가 있는 품목은 uncertain을 true로 하고 무엇이 불확실한지 notes에 적으세요. 보이지 않는 품목을 지어내지 마세요.
 7. 씽크대 상부장은 따로 품목으로 만들지 말고 같은 하부장(category "sink")에 합치세요. 상부장이 있으면 hasUpper true, 없으면 false로 하고 상부장 높이 upperH(미기재 700), 상부장 깊이 upperD(미기재 350), 상판과 상부장 사이 벽 높이 midH(미기재 650)를 적으세요. 이때 h는 하부장 높이입니다.
+8. 씽크대(category "sink")는 하부장 안의 개수대(싱크볼)와 가열대(가스레인지/인덕션) 위치를 꼭 적으세요. 하부장을 정면에서 볼 때 왼쪽 끝이 0입니다.
+   - sinkPos: 개수대 중심이 왼쪽 끝에서 몇 mm인지, sinkW: 개수대 칸 폭(mm)
+   - cookPos: 가열대 중심이 왼쪽 끝에서 몇 mm인지, cookW: 가열대 칸 폭(mm)
+   - cooktopType: 가스레인지면 "gas", 인덕션/하이라이트면 "induction", 알 수 없으면 null
+   - 그림으로 위치만 보이고 숫자가 없으면 그림 비율로 추정하세요. 그림에도 없으면 null로 두세요.
+9. 값의 출처를 정직하게 표시하세요. 이 표시를 보고 사용자가 스케치에 무엇을 더 적어야 할지 판단합니다.
+   - read: 사진에 숫자나 글씨로 직접 적혀 있어서 읽은 항목 이름 목록 (예: ["w", "h", "cooktopType"])
+   - 표준 규격, 그림 비율, 짐작으로 채운 값은 read에 넣지 마세요.
+   - room에도 같은 방식으로 read 목록을 넣으세요 (width, depth, ceilingHeight 중 읽은 것).
 
 [반환 JSON 스키마]
 {
@@ -804,7 +813,8 @@ const SKETCH_PROMPT = `당신은 대한민국 맞춤 가구·인테리어 30년 
     "width": 5000,
     "depth": 4600,
     "ceilingHeight": 2460,
-    "layoutType": "I 또는 L 또는 U"
+    "layoutType": "I 또는 L 또는 U",
+    "read": ["width", "ceilingHeight"]
   },
   "items": [
     {
@@ -819,45 +829,81 @@ const SKETCH_PROMPT = `당신은 대한민국 맞춤 가구·인테리어 30년 
       "upperH": 700,
       "upperD": 350,
       "midH": 650,
+      "sinkPos": 600,
+      "sinkW": 900,
+      "cookPos": 1200,
+      "cookW": 600,
+      "cooktopType": "gas",
       "x": 0,
       "y": 0,
       "rot": 0,
       "uncertain": false,
+      "read": ["w", "d", "cookPos", "cooktopType"],
       "box": { "x": 18, "y": 58, "w": 34, "h": 18 },
       "notes": "사진에서 읽은 세부 메모 (예: 일반 냉장고 800mm 수납 등 2칸 분할)"
     }
   ]
 }`;
 
+// "1,965", "1965mm" 같은 값도 숫자로 (쉼표 때문에 1로 읽히던 문제 방지)
+function toMm(v) {
+  if (typeof v === 'number') return Number.isFinite(v) ? Math.round(v) : NaN;
+  const n = parseFloat(String(v === undefined || v === null ? '' : v).replace(/[,\s]/g, ''));
+  return Number.isFinite(n) ? Math.round(n) : NaN;
+}
+
+// 값마다 어디서 왔는지 표시: read(사진에 적힌 것을 읽음) / guess(AI가 짐작) / none(사진에 없어 프로그램 기본값)
+function sourceMap(raw, keys) {
+  const read = Array.isArray(raw.read) ? raw.read.map(String) : [];
+  const src = {};
+  keys.forEach(k => {
+    const v = raw[k];
+    const missing = v === undefined || v === null || v === '' || (k !== 'cooktopType' && k !== 'hasUpper' && !Number.isFinite(toMm(v)));
+    src[k] = missing ? 'none' : (read.includes(k) ? 'read' : 'guess');
+  });
+  return src;
+}
+
 function normalizeSketchAnalysis(parsed) {
   parsed = parsed || {};
   const room = parsed.room || {};
-  const ceilH = parseInt(room.ceilingHeight, 10) || 2350;
+  const ceilH = toMm(room.ceilingHeight) || 2350;
   const rawItems = Array.isArray(parsed.items) ? parsed.items : [];
 
   const normalizedItems = rawItems.map((it, idx) => {
     const cat = SKETCH_CAT_COLORS[it.category] ? it.category : 'storage';
     const box = it.box || {};
+    const w = toMm(it.w);
+    const keys = ['w', 'd', 'h', 'x', 'y', 'rot'];
+    if (['L', 'R', 'U'].includes(it.layout)) keys.push('sideLength');
+    if (cat === 'sink') keys.push('hasUpper', 'upperH', 'upperD', 'midH', 'sinkPos', 'sinkW', 'cookPos', 'cookW', 'cooktopType');
+    const pos = v => (Number.isFinite(toMm(v)) && toMm(v) >= 0 ? toMm(v) : null);
     return {
       id: 'sk_ai_' + Date.now() + '_' + idx,
       name: it.name || '인식된 가구',
       category: cat,
       type: cat === 'sink' ? 'sink_base' : (cat === 'tall' ? 'tall_pantry' : cat),
-      w: Math.max(100, parseInt(it.w, 10) || 900),
-      d: Math.max(50, parseInt(it.d, 10) || (cat === 'shoe_cabinet' ? 350 : 600)),
-      h: Math.max(100, parseInt(it.h, 10) || (cat === 'sink' ? 860 : ceilH)),
+      w: Math.max(100, w || 900),
+      d: Math.max(50, toMm(it.d) || (cat === 'shoe_cabinet' ? 350 : 600)),
+      h: Math.max(100, toMm(it.h) || (cat === 'sink' ? 860 : ceilH)),
       layout: ['I', 'L', 'R', 'U'].includes(it.layout) ? it.layout : 'I',
       ...(cat === 'sink' ? {
         hasUpper: it.hasUpper !== false,
-        upperH: parseInt(it.upperH, 10) || 700,
-        upperD: parseInt(it.upperD, 10) || 350,
-        midH: parseInt(it.midH, 10) || 650
+        upperH: toMm(it.upperH) || 700,
+        upperD: toMm(it.upperD) || 350,
+        midH: toMm(it.midH) || 650,
+        sinkPos: pos(it.sinkPos),
+        sinkW: pos(it.sinkW) || null,
+        cookPos: pos(it.cookPos),
+        cookW: pos(it.cookW) || null,
+        cooktopType: ['gas', 'induction'].includes(it.cooktopType) ? it.cooktopType : null
       } : {}),
-      sideLength: Math.max(0, parseInt(it.sideLength, 10) || 0),
-      x: Number.isFinite(it.x) ? Math.round(it.x) : null,
-      y: Number.isFinite(it.y) ? Math.round(it.y) : null,
-      rot: [0, 90, 180, 270].includes(it.rot) ? it.rot : 0,
-      uncertain: it.uncertain === true || !parseInt(it.w, 10),
+      sideLength: Math.max(0, toMm(it.sideLength) || 0),
+      x: Number.isFinite(toMm(it.x)) ? toMm(it.x) : null,
+      y: Number.isFinite(toMm(it.y)) ? toMm(it.y) : null,
+      rot: [0, 90, 180, 270].includes(Number(it.rot)) ? Number(it.rot) : 0,
+      uncertain: it.uncertain === true || !w,
+      src: sourceMap(it, keys),
       color: SKETCH_CAT_COLORS[cat] || '#F1F5F9',
       box: {
         x: Math.min(90, Math.max(2, Number(box.x) || (15 + idx * 18))),
@@ -873,10 +919,11 @@ function normalizeSketchAnalysis(parsed) {
     summary: parsed.summary || `${normalizedItems.length}개 가구/구역 판독 완료`,
     room: {
       name: room.name || '실측 현장 공간',
-      width: Math.max(1000, parseInt(room.width, 10) || 4500),
-      depth: Math.max(1000, parseInt(room.depth, 10) || 3500),
+      width: Math.max(1000, toMm(room.width) || 4500),
+      depth: Math.max(1000, toMm(room.depth) || 3500),
       ceilingHeight: ceilH,
-      layoutType: room.layoutType || 'I'
+      layoutType: room.layoutType || 'I',
+      src: sourceMap(room, ['width', 'depth', 'ceilingHeight'])
     },
     items: normalizedItems
   };
