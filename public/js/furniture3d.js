@@ -1234,6 +1234,12 @@ class Furniture3DEngine {
     return list.length && Math.abs(sum - total) <= total * 0.1 ? list : null;
   }
 
+  // ㄱ자 코너·날개 폭(m). 사진에서 읽은 코너 칸 폭이 있으면 그 값
+  wingD(lowerD) {
+    const w = Number(this.spec.wingDepth) / 1000;
+    return w > 0.2 && w < 1.5 ? w : lowerD;
+  }
+
   // 상부장 칸 목록(사진에서 읽은 것). 없거나 전체 가로와 크게 다르면 null → 하부장 칸을 따라감
   upperModules(startX, width) {
     const segs = this.spec.upperSegments;
@@ -1242,9 +1248,6 @@ class Furniture3DEngine {
     const sum0 = list.reduce((a, g) => a + g.w, 0);
     const total = Number(this.spec.totalWidth) || sum0;
     if (!list.length || Math.abs(sum0 - total) > total * 0.1) return null;
-    const lt = this.spec.layoutType;
-    if ((lt === 'l_left' || lt === 'u_shape' || lt === 'u_peninsula') && list[0].t === 'corner') list = list.slice(1);
-    if ((lt === 'l_right' || lt === 'u_shape') && list.length && list[list.length - 1].t === 'corner') list = list.slice(0, -1);
     const sum = list.reduce((a, g) => a + g.w, 0) || 1;
     let x = startX;
     return list.map(g => {
@@ -1321,11 +1324,13 @@ class Furniture3DEngine {
         counterW = Math.max(1.0, totalW - tallW);
       }
     } else if (isLeftL) {
-      lowerStartX = startX + lowerD;
-      counterW = isRightTall ? Math.max(1.0, totalW - lowerD - tallW) : Math.max(1.0, totalW - lowerD);
+      const wD = this.wingD(lowerD);
+      lowerStartX = startX + wD;
+      counterW = isRightTall ? Math.max(1.0, totalW - wD - tallW) : Math.max(1.0, totalW - wD);
     } else if (isRightL) {
+      const wD = this.wingD(lowerD);
       lowerStartX = isLeftTall ? (startX + tallW) : startX;
-      counterW = isLeftTall ? Math.max(1.0, totalW - lowerD - tallW) : Math.max(1.0, totalW - lowerD);
+      counterW = isLeftTall ? Math.max(1.0, totalW - wD - tallW) : Math.max(1.0, totalW - wD);
     } else if (isU || isPeninsula) {
       lowerStartX = startX + lowerD;
       counterW = Math.max(1.0, totalW - lowerD * 2);
@@ -1433,7 +1438,11 @@ class Furniture3DEngine {
     if (this.spec.hasUpperCabinets) {
       let upperStartX = lowerStartX;
       let upperCounterW = counterW;
-      if (isLeftL || isU || isPeninsula) {
+      if (this.upperModules(0, 1)) {
+        // 사진에서 읽은 상부장 칸: 코너 포함 전체 폭 그대로 (2D 입면도와 같은 기준)
+        upperStartX = startX;
+        upperCounterW = totalW;
+      } else if (isLeftL || isU || isPeninsula) {
         upperStartX = startX + upperD;
         upperCounterW = (isRightL || isU) ? Math.max(0.6, totalW - upperD * 2) : Math.max(0.6, totalW - upperD);
       } else if (isRightL) {
@@ -2625,20 +2634,21 @@ class Furniture3DEngine {
     const bodyH = lowerH - topT - plinthH;
     const bodyY = plinthH + bodyH / 2;
     const T = 0.018;
+    const wD = this.wingD(lowerD); // 코너(날개) 폭: 사진 치수, 없으면 본체 깊이
 
-    const cornerX = isLeft ? (startX + lowerD / 2) : (startX + totalW - lowerD / 2);
+    const cornerX = isLeft ? (startX + wD / 2) : (startX + totalW - wD / 2);
     const cornerZ = lowerD / 2;
     const wallX = isLeft ? startX : (startX + totalW);
     const faceDir = isLeft ? 1 : -1;
 
     // 1. 하부 코너장 - 원목 몸통 바닥판
-    const cBot = new THREE.Mesh(new THREE.BoxGeometry(lowerD, T, lowerD), this.carcassWoodMat);
+    const cBot = new THREE.Mesh(new THREE.BoxGeometry(wD, T, lowerD), this.carcassWoodMat);
     cBot.position.set(cornerX, plinthH + T / 2, cornerZ);
     cBot.receiveShadow = true;
     this.kitchenGroup.add(cBot);
 
     // 2. 하부 코너장 - 뒷벽 후판 (뒷벽 밀착)
-    const cBack = new THREE.Mesh(new THREE.BoxGeometry(lowerD, bodyH, 0.008), this.carcassWoodMat);
+    const cBack = new THREE.Mesh(new THREE.BoxGeometry(wD, bodyH, 0.008), this.carcassWoodMat);
     cBack.position.set(cornerX, bodyY, 0.008);
     this.kitchenGroup.add(cBack);
 
@@ -2648,18 +2658,18 @@ class Furniture3DEngine {
     this.kitchenGroup.add(cSideBack);
 
     // 4. 하부 코너장 - 중간 선반
-    const cShelf = new THREE.Mesh(new THREE.BoxGeometry(lowerD - 0.04, T, lowerD - 0.04), this.carcassWoodMat);
+    const cShelf = new THREE.Mesh(new THREE.BoxGeometry(wD - 0.04, T, lowerD - 0.04), this.carcassWoodMat);
     cShelf.position.set(cornerX, plinthH + bodyH * 0.48, cornerZ);
     this.kitchenGroup.add(cShelf);
 
     // 5. 하부 코너장 - 90° 코너 기둥 및 블라인드 연결 필러 (도어 간섭 방지 60mm 기둥)
     const pillarW = 0.06;
     const pillar = this.createDoorPanel(pillarW, bodyH, 0.018);
-    pillar.position.set(cornerX + faceDir * (lowerD / 2 - pillarW / 2), bodyY, lowerD + 0.009);
+    pillar.position.set(cornerX + faceDir * (wD / 2 - pillarW / 2), bodyY, lowerD + 0.009);
     this.kitchenGroup.add(pillar);
 
     // 6. 하부 코너 전면 도어 (코너장 전용 도어)
-    const doorW = lowerD - pillarW - 0.006;
+    const doorW = wD - pillarW - 0.006;
     const doorCX = cornerX - faceDir * (pillarW / 2);
     const cDoor = this.createDoorPanel(doorW, bodyH - 0.008, 0.018);
     cDoor.position.set(doorCX, bodyY, lowerD + 0.009);
@@ -2667,7 +2677,8 @@ class Furniture3DEngine {
     this.addDoorHandleOrChannel(cDoor, doorW, bodyH, false, isLeft);
 
     // 7. 상부 코너장 (상부장 옵션 활성 시 — 틈새 없이 뒷벽/측벽 일체형 시공)
-    if (this.spec.hasUpperCabinets) {
+    // 상부장 칸을 사진에서 읽었으면 코너 상부도 그 칸 목록으로 그린다 (2D와 같은 규칙)
+    if (this.spec.hasUpperCabinets && !this.upperModules(0, 1)) {
       const upperY = lowerH + midwayH + upperH / 2;
       const uCornerX = isLeft ? (startX + upperD / 2) : (startX + totalW - upperD / 2);
       const uCornerZ = upperD / 2;
@@ -2701,19 +2712,20 @@ class Furniture3DEngine {
     const bodyY = plinthH + bodyH / 2;
     const T = 0.018;
     const isLeft = side === 'left';
+    const wD = this.wingD(lowerD);
 
     const wingCenterZ = lowerD + wingNet / 2;
     const wallX = isLeft ? startX : (startX + totalW);
-    const centerX = isLeft ? (startX + lowerD / 2) : (startX + totalW - lowerD / 2);
-    const frontX = isLeft ? (startX + lowerD) : (startX + totalW - lowerD);
+    const centerX = isLeft ? (startX + wD / 2) : (startX + totalW - wD / 2);
+    const frontX = isLeft ? (startX + wD) : (startX + totalW - wD);
     const faceDir = isLeft ? 1 : -1;
 
     // 1. 걸레받이
     const wPlinth = new THREE.Mesh(
-      new THREE.BoxGeometry(lowerD - 0.07, plinthH, wingNet - 0.01),
+      new THREE.BoxGeometry(wD - 0.07, plinthH, wingNet - 0.01),
       this.darkGapMat
     );
-    wPlinth.position.set(wallX + faceDir * (lowerD - 0.07) / 2, plinthH / 2, wingCenterZ);
+    wPlinth.position.set(wallX + faceDir * (wD - 0.07) / 2, plinthH / 2, wingCenterZ);
     wPlinth.castShadow = true;
     this.kitchenGroup.add(wPlinth);
 
@@ -2722,16 +2734,16 @@ class Furniture3DEngine {
     wBack.position.set(wallX + faceDir * 0.008, bodyY, wingCenterZ);
     this.kitchenGroup.add(wBack);
 
-    const wBot = new THREE.Mesh(new THREE.BoxGeometry(lowerD, T, wingNet), this.carcassWoodMat);
+    const wBot = new THREE.Mesh(new THREE.BoxGeometry(wD, T, wingNet), this.carcassWoodMat);
     wBot.position.set(centerX, plinthH + T / 2, wingCenterZ);
     this.kitchenGroup.add(wBot);
 
-    const wMid = new THREE.Mesh(new THREE.BoxGeometry(lowerD - 0.04, T, wingNet - T * 2), this.carcassWoodMat);
+    const wMid = new THREE.Mesh(new THREE.BoxGeometry(wD - 0.04, T, wingNet - T * 2), this.carcassWoodMat);
     wMid.position.set(centerX, plinthH + bodyH * 0.48, wingCenterZ);
     this.kitchenGroup.add(wMid);
 
     // 끝단 EP 마감판
-    const endEP = this.createDoorPanel(lowerD + 0.018, lowerH - topT, 0.018);
+    const endEP = this.createDoorPanel(wD + 0.018, lowerH - topT, 0.018);
     endEP.position.set(centerX, (lowerH - topT) / 2, sideLen + 0.009);
     this.kitchenGroup.add(endEP);
 
@@ -3028,6 +3040,7 @@ class Furniture3DEngine {
     const leftWingEnd = (isLeftL || isU || isPeninsula) ? (isLeftTall ? Math.max(totalD + 0.1, sideLen - tallW) : sideLen) : 0;
     const rightWingEnd = (isRightL || isU || isPeninsula) ? (isRightTall ? Math.max(totalD + 0.1, sideLen - tallW) : sideLen) : 0;
 
+    const wTD = this.wingD(lowerD) + 0.025; // 날개 쪽 상판 폭
     const shape = new THREE.Shape();
     if (isPeninsula && sideLen > totalD + 0.1) {
       // ㄷ자 아일랜드 식탁형: 좌측 표준 날개장 + 우측 무릎 공간(+220mm) 오버행을 갖는 대면형 식탁 카운터
@@ -3055,8 +3068,8 @@ class Furniture3DEngine {
       shape.moveTo(mainStartX, 0);
       shape.lineTo(mainEndX, 0);
       shape.lineTo(mainEndX, -rightWingEnd);
-      shape.lineTo(mainEndX - totalD, -rightWingEnd);
-      shape.lineTo(mainEndX - totalD, -totalD);
+      shape.lineTo(mainEndX - wTD, -rightWingEnd);
+      shape.lineTo(mainEndX - wTD, -totalD);
       shape.lineTo(mainStartX, -totalD);
       shape.closePath();
     } else if (isLeftL && hasWing) {
@@ -3064,8 +3077,8 @@ class Furniture3DEngine {
       shape.lineTo(mainStartX, 0);
       shape.lineTo(mainEndX, 0);
       shape.lineTo(mainEndX, -totalD);
-      shape.lineTo(mainStartX + totalD, -totalD);
-      shape.lineTo(mainStartX + totalD, -leftWingEnd);
+      shape.lineTo(mainStartX + wTD, -totalD);
+      shape.lineTo(mainStartX + wTD, -leftWingEnd);
       shape.closePath();
     } else {
       shape.moveTo(mainStartX, 0);
@@ -3731,7 +3744,7 @@ class Furniture3DEngine {
     const roomKeys = new Set(['layoutType', 'sideLength', 'totalWidth', 'ceilingHeight', 'wallDesign', 'floorDesign']);
     const kitchenKeys = new Set([
       'category', 'wardrobeDepth', 'islandDepth', 'layoutType', 'sideLength', 'wingHasUpper',
-      'totalWidth', 'ceilingHeight', 'lowerHeight', 'lowerDepth', 'sinkBayWidth', 'prepBayWidth', 'cooktopBayWidth', 'bayOrder', 'segments', 'upperSegments',
+      'totalWidth', 'ceilingHeight', 'lowerHeight', 'lowerDepth', 'sinkBayWidth', 'prepBayWidth', 'cooktopBayWidth', 'bayOrder', 'segments', 'upperSegments', 'wingDepth',
       'tallCabinet', 'tallCabinetWidth', 'tallCabinetType',
       'upperHeight', 'upperDepth', 'midwayHeight', 'hasUpperCabinets',
       'doorColor', 'doorStyle', 'countertopType', 'handleType', 'handleColor',

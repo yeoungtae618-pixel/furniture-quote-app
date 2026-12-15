@@ -1361,6 +1361,7 @@
             upperDepth: isSink ? it.upperD : 350,
             midwayHeight: isSink ? it.midH : 650,
             segments: segs ? segs.map(g => ({ t: g.t, w: g.w })) : null,
+            wingDepth: segs && it.layout === 'L' && segs[0].t === 'corner' ? segs[0].w : (segs && it.layout === 'R' && segs[segs.length - 1].t === 'corner' ? segs[segs.length - 1].w : null),
             upperSegments: isSink && (it.upperSegments || []).length ? it.upperSegments.map(g => ({ t: g.t, w: g.w })) : null,
             ...(isSink && it.hoodType ? { hoodType: it.hoodType } : {}),
             bayOrder: bayOrder,

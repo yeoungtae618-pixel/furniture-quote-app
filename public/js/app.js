@@ -543,6 +543,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       hasUpperCabinets: catMeta.hasUpper !== false,
       segments: null,
       upperSegments: null,
+      wingDepth: null,
       bayOrder: null
     };
 

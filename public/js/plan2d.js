@@ -268,6 +268,9 @@ class KitchenPlan2DEngine {
     const hasSide = isL || isU;
     const sideL = hasSide ? Math.max(lD + 400, Number(s.sideLength) || 1800) : lD;
     const wingNet = hasSide ? Math.max(0, sideL - lD) : 0;
+    const wingDmm = Number(s.wingDepth) > 200 && Number(s.wingDepth) < 1500 ? Number(s.wingDepth) : lD;
+    const ceilMm = Number(s.ceilingHeight) || 0;
+    const moldH = s.hasUpperCabinets && ceilMm > lH + mH + uH ? ceilMm - (lH + mH + uH) : 0;
 
     // 1mm = 0.22 SVG unit
     const sc = 0.22;
@@ -287,8 +290,8 @@ class KitchenPlan2DEngine {
     const planBodyH = Math.max(lD, sideL) * sc + (isL ? 110 : 120);
     if (showPlan) planHeight = 96 + planBodyH + 40;
 
-    const totalStackH = (s.hasUpperCabinets ? (lH + mH + uH) : lH) * sc;
-    if (showElev) elevHeight = 76 + totalStackH + 74;
+    const totalStackH = (s.hasUpperCabinets ? (lH + mH + uH + moldH) : lH) * sc;
+    if (showElev) elevHeight = 76 + 56 + totalStackH + 100;
 
     const gapY = (showPlan && showElev) ? 18 : 0;
     const svgH = planHeight + gapY + elevHeight;
@@ -460,7 +463,7 @@ class KitchenPlan2DEngine {
           if (g.t === 'corner') {
             parts.push(`<rect x="${g.x0}" y="${wy}" width="${g.x1 - g.x0}" height="${depthPx}" fill="url(#p2d-corner-hatch)" fill-opacity="0.3" stroke="none"/>`);
           }
-          if (g.x1 - g.x0 >= 26) parts.push(`<text x="${cx}" y="${wy + depthPx / 2 + 3}" text-anchor="middle" font-size="9.5" font-weight="700" fill="#09090B">${SEG_LABEL[g.t] || g.t}</text>`);
+          if (g.x1 - g.x0 >= 26) parts.push(`<text x="${cx}" y="${wy + depthPx * 0.72}" text-anchor="middle" font-size="9.5" font-weight="700" fill="#09090B">${SEG_LABEL[g.t] || g.t}</text>`);
         });
       } else parts.push(`
         <text x="${prepCx}" y="${wy + depthPx / 2 - 2}" text-anchor="middle" font-size="10.5" font-weight="700" fill="#09090B">조리대</text>
@@ -485,22 +488,23 @@ class KitchenPlan2DEngine {
 
       // ㄱ자형 코너 날개장 렌더링
       if (hasSide && wingNet > 0) (isU ? ['l_left', 'l_right'] : [s.layoutType]).forEach(side => {
-        const wingX = side === 'l_left' ? px0 : (pxEnd - depthPx);
+        const wingPx = wingDmm * sc; // 날개 폭: 사진의 코너 칸 폭 (없으면 본체 깊이)
+        const wingX = side === 'l_left' ? px0 : (pxEnd - wingPx);
         const cornerTop = wy + depthPx;
         const wingHpx = wingNet * sc;
 
         // 코너 데드스페이스 표시
-        const blindX = side === 'l_left' ? px0 : (pxEnd - depthPx);
+        const blindX = side === 'l_left' ? px0 : (pxEnd - wingPx);
         parts.push(`
-          <rect x="${blindX}" y="${wy}" width="${depthPx}" height="${depthPx}" fill="url(#p2d-corner-hatch)" fill-opacity="0.35" stroke="#18181B" stroke-width="0.9" stroke-dasharray="3,3"/>
-          <rect x="${wingX}" y="${cornerTop}" width="${depthPx}" height="${wingHpx}" fill="#FFFFFF" stroke="#222222" stroke-width="1.8"/>
-          <text x="${wingX + depthPx / 2}" y="${cornerTop + wingHpx / 2 - 4}" text-anchor="middle" font-size="10" font-weight="700" fill="#09090B">코너 보조날개</text>
-          <text x="${wingX + depthPx / 2}" y="${cornerTop + wingHpx / 2 + 10}" text-anchor="middle" font-size="9.5" fill="#626262">${fmt(wingNet)} mm</text>
+          <rect x="${blindX}" y="${wy}" width="${wingPx}" height="${depthPx}" fill="url(#p2d-corner-hatch)" fill-opacity="0.35" stroke="#18181B" stroke-width="0.9" stroke-dasharray="3,3"/>
+          <rect x="${wingX}" y="${cornerTop}" width="${wingPx}" height="${wingHpx}" fill="#FFFFFF" stroke="#222222" stroke-width="1.8"/>
+          <text x="${wingX + wingPx / 2}" y="${cornerTop + wingHpx / 2 - 4}" text-anchor="middle" font-size="10" font-weight="700" fill="#09090B">코너 보조날개</text>
+          <text x="${wingX + wingPx / 2}" y="${cornerTop + wingHpx / 2 + 10}" text-anchor="middle" font-size="9.5" fill="#626262">${fmt(wingDmm)}×${fmt(wingNet)}</text>
         `);
 
         // 날개장 안쪽 문짝 스윙 반경 (90도 호)
         const swingR = Math.min(48, Math.max(26, wingHpx * 0.45));
-        const hingeEdgeX = side === 'l_left' ? (wingX + depthPx) : wingX;
+        const hingeEdgeX = side === 'l_left' ? (wingX + wingPx) : wingX;
         const swingDir = side === 'l_left' ? 1 : -1;
         parts.push(`
           <line x1="${hingeEdgeX}" y1="${cornerTop + 10}" x2="${hingeEdgeX + swingDir * swingR}" y2="${cornerTop + 10}" stroke="#8F8F8F" stroke-width="0.9" stroke-dasharray="3,2"/>
@@ -512,8 +516,8 @@ class KitchenPlan2DEngine {
           const wyEnd = cornerTop + wingHpx;
           parts.push(`
             <g class="p2d-drag-wing" data-drag="wing">
-              <line x1="${wingX}" y1="${wyEnd}" x2="${wingX + depthPx}" y2="${wyEnd}" stroke="#2563EB" stroke-width="3" stroke-dasharray="4,2"/>
-              <circle cx="${wingX + depthPx / 2}" cy="${wyEnd}" r="6" fill="#2563EB" stroke="#FFFFFF" stroke-width="1.5"/>
+              <line x1="${wingX}" y1="${wyEnd}" x2="${wingX + wingPx}" y2="${wyEnd}" stroke="#2563EB" stroke-width="3" stroke-dasharray="4,2"/>
+              <circle cx="${wingX + wingPx / 2}" cy="${wyEnd}" r="6" fill="#2563EB" stroke="#FFFFFF" stroke-width="1.5"/>
             </g>
           `);
         }
@@ -602,8 +606,8 @@ class KitchenPlan2DEngine {
     // =========================================================
     if (showElev) {
       const elevTopOffset = planHeight + gapY;
-      const totalElHpx = (s.hasUpperCabinets ? (lH + mH + uH) : lH) * sc;
-      const floorY = elevTopOffset + 48 + totalElHpx;
+      const totalElHpx = (s.hasUpperCabinets ? (lH + mH + uH + moldH) : lH) * sc;
+      const floorY = elevTopOffset + 48 + 56 + totalElHpx;
       const counterTopY = floorY - lH * sc;
       const bodyTopY = counterTopY + topT * sc;
       const plinthTopY = floorY - plinthH * sc;
@@ -613,6 +617,7 @@ class KitchenPlan2DEngine {
       const px0 = ox;
       const pxEnd = ox + drawW;
       const ex = this.bayPositions(s, ox, pxEnd, sc, { sink: sW, prep: pW, cook: cW });
+      let ups = null;
 
       parts.push(`
         <text x="18" y="${elevTopOffset + 22}" font-size="13" font-weight="800" fill="#222222">02. 정면 입면도 (FRONT ELEVATION)</text>
@@ -714,13 +719,13 @@ class KitchenPlan2DEngine {
 
         // 상부장 (히든 vs 침니 후드)
         const uPxH = uH * sc;
-        const ups = this.upperPositions(s, px0, pxEnd);
+        ups = this.upperPositions(s, px0, pxEnd);
         if (ups) {
           ups.forEach(g => {
             const w = g.x1 - g.x0;
             if (g.t === 'open') return;
-            if (g.t === 'filler' || g.t === 'corner' || w < 40 * sc * 10 / 2.2) {
-              parts.push(`<rect x="${g.x0}" y="${uTopY}" width="${w}" height="${uPxH}" fill="${doorFill}" stroke="#313131" stroke-width="1.2"${g.t === 'corner' ? ' stroke-dasharray="4,3"' : ''}/>`);
+            if (g.t === 'filler' || w < 40 * sc * 10 / 2.2) {
+              parts.push(`<rect x="${g.x0}" y="${uTopY}" width="${w}" height="${uPxH}" fill="${doorFill}" stroke="#313131" stroke-width="1.2"/>`);
             } else if (g.t === 'hood' && s.hoodType === 'chimney') {
               const cx = (g.x0 + g.x1) / 2;
               const hw = Math.min(880, g.w - 40) * sc;
@@ -739,7 +744,7 @@ class KitchenPlan2DEngine {
             }
           });
           // 상부장 칸 치수
-          const udY = uTopY - 14;
+          const udY = uTopY - moldH * sc - 14;
           ups.forEach(g => parts.push(hDimLine(g.x0, g.x1, udY, g.x1 - g.x0 >= 40 ? fmt(g.w) : String(g.w), '', '', 0)));
         } else if (ex.custom) {
           ex.segs.forEach(g => {
@@ -783,6 +788,19 @@ class KitchenPlan2DEngine {
         }
       }
 
+      // 천장 몰딩 (상부장 위 ~ 천장, 장 전체 폭에 딱 맞춤)
+      const moldTopY = uTopY - moldH * sc;
+      if (s.hasUpperCabinets && moldH > 0) {
+        parts.push(`
+          <rect x="${px0}" y="${moldTopY}" width="${drawW}" height="${moldH * sc}" fill="${doorFill}" stroke="#313131" stroke-width="1.2"/>
+          <text x="${(px0 + pxEnd) / 2}" y="${moldTopY + moldH * sc / 2 + 3.5}" text-anchor="middle" font-size="9" font-weight="700" fill="#475569">몰딩 ${fmt(drawW / sc)} × ${fmt(moldH)}</text>
+          <line x1="${px0 - 24}" y1="${moldTopY}" x2="${pxEnd + 24}" y2="${moldTopY}" stroke="#222222" stroke-width="2"/>
+        `);
+      }
+      // 입면도 위 전체 폭 치수
+      const topRefY = (s.hasUpperCabinets ? moldTopY : counterTopY);
+      parts.push(hDimLine(px0, pxEnd, topRefY - (ups ? 40 : 16), `전체 폭 ${fmt(tW)}`, '', '', 0, true));
+
       // 하단 문짝 개별 폭 치수표 (공장 재단/발주 핵심 치수)
       const leafDimY = floorY + 22;
       const leafOf = ex.custom ? {} : {
@@ -802,13 +820,21 @@ class KitchenPlan2DEngine {
       });
       parts.push(`<line x1="${pxEnd}" y1="${floorY + 3}" x2="${pxEnd}" y2="${leafDimY + 4}" stroke="#18181B" stroke-width="1"/>`);
 
-      // 우측 수직 높이 치수선 (하부장 H, 미드웨이 H, 상부장 H)
+      // 하부장 칸 폭 (사진의 칸 그대로)
+      if (ex.custom) {
+        ex.segs.forEach(g => parts.push(hDimLine(g.x0, g.x1, floorY + 48, g.x1 - g.x0 >= 40 ? fmt(g.w) : String(g.w), '', '', 0)));
+      }
+      parts.push(hDimLine(px0, pxEnd, floorY + (ex.custom ? 72 : 48), `전체 폭 ${fmt(tW)}`, '', '', 0, true));
+
+      // 우측 수직 높이 치수선 (걸레받이, 하부장 H, 미드웨이 H, 상부장 H, 몰딩, 천장고)
       const rvX = pxEnd + 42;
+      parts.push(vDimLine(rvX - 30, plinthTopY, floorY, `${plinthH}`, '', '', 0));
       parts.push(vDimLine(rvX, counterTopY, floorY, `하부 H:${lH}`, 'lowerHeight', '하부장 높이', lH));
       if (s.hasUpperCabinets) {
         parts.push(vDimLine(rvX, uBotY, counterTopY, `벽 ${mH}`, '', '', 0));
         parts.push(vDimLine(rvX, uTopY, uBotY, `상부 H:${uH}`, 'upperHeight', '상부장 높이', uH));
-        parts.push(vDimLine(rvX + 54, uTopY, floorY, `총고 ${fmt(lH + mH + uH)}`, '', '', 0, true));
+        if (moldH > 0) parts.push(vDimLine(rvX, moldTopY, uTopY, `몰딩 ${fmt(moldH)}`, '', '', 0));
+        parts.push(vDimLine(rvX + 54, moldTopY, floorY, moldH > 0 ? `천장 ${fmt(lH + mH + uH + moldH)}` : `총고 ${fmt(lH + mH + uH)}`, '', '', 0, true));
       }
     }
 
