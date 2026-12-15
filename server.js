@@ -57,6 +57,8 @@ function sessionRole(req) {
   const match = /(?:^|;\s*)admin_session=(\d+)\.(?:(admin|w|f)\.)?([a-f0-9]{64})/.exec(req.headers.cookie || '');
   if (!match || Number(match[1]) <= Date.now()) return null;
   const role = match[2] || 'admin';
+  // 업체 계정(W·F) 로그인은 쓰지 않음: 대표 로그인 하나로 W/F 화면을 오감
+  if (role !== 'admin') return null;
   const signed = match[2] ? hmac('session:' + match[1] + ':' + role) : hmac('session:' + match[1]);
   return safeEqual(match[3], signed) ? role : null;
 }
@@ -65,26 +67,8 @@ function isAdmin(req) {
   return !!sessionRole(req);
 }
 
-// W·F 업체 비밀번호 (대표가 설정 화면에서 정함, 해시로만 저장)
-function hashPassword(pw) {
-  const salt = crypto.randomBytes(16).toString('hex');
-  return salt + ':' + crypto.scryptSync(String(pw), salt, 32).toString('hex');
-}
-
-function checkPassword(pw, stored) {
-  const [salt, hash] = String(stored || '').split(':');
-  if (!salt || !hash) return false;
-  const got = crypto.scryptSync(String(pw), salt, 32);
-  const want = Buffer.from(hash, 'hex');
-  return want.length === got.length && crypto.timingSafeEqual(got, want);
-}
-
 function roleForPassword(pw) {
   if (process.env.ADMIN_PASSWORD && safeEqual(pw, process.env.ADMIN_PASSWORD)) return 'admin';
-  const st = readJson(SETTINGS_FILE, DEFAULT_SETTINGS);
-  const pass = st.rolePass || {};
-  if (pass.w && checkPassword(pw, pass.w)) return 'w';
-  if (pass.f && checkPassword(pw, pass.f)) return 'f';
   return null;
 }
 
@@ -140,7 +124,7 @@ app.use('/api', (req, res, next) => {
   if (!role || role === 'admin') return next();
   const p = req.path;
   const ownerOnly = (req.method !== 'GET' && (p === '/settings' || p.startsWith('/doors') || p === '/sms/config' || p === '/sketch/ai-config'))
-    || p.startsWith('/roles') || p.startsWith('/partner') || p.startsWith('/ledger')
+    || p.startsWith('/partner') || p.startsWith('/ledger')
     || (req.method === 'DELETE' && /^\/quotes\//.test(p));
   if (ownerOnly) return res.status(403).json({ success: false, message: '대표만 할 수 있습니다.' });
   next();
@@ -439,31 +423,6 @@ app.post('/api/partner', (req, res) => {
   st.partnerInfo = next;
   writeJson(SETTINGS_FILE, st);
   res.json({ success: true, partner: next });
-});
-
-// W·F 업체 비밀번호 (대표만)
-app.get('/api/roles', (req, res) => {
-  const pass = readJson(SETTINGS_FILE, DEFAULT_SETTINGS).rolePass || {};
-  res.json({ success: true, w: !!pass.w, f: !!pass.f });
-});
-
-app.post('/api/roles', (req, res) => {
-  const b = req.body || {};
-  if (!['w', 'f'].includes(b.role)) return res.status(400).json({ success: false, message: '업체를 고르세요.' });
-  const pw = String(b.password || '');
-  const st = readJson(SETTINGS_FILE, DEFAULT_SETTINGS);
-  st.rolePass = { ...(st.rolePass || {}) };
-  if (!pw) {
-    delete st.rolePass[b.role];
-  } else {
-    if (pw.length < 4) return res.status(400).json({ success: false, message: '비밀번호는 4자 이상으로 해주세요.' });
-    if ((process.env.ADMIN_PASSWORD && safeEqual(pw, process.env.ADMIN_PASSWORD)) || ['w', 'f'].some(r => r !== b.role && st.rolePass[r] && checkPassword(pw, st.rolePass[r]))) {
-      return res.status(400).json({ success: false, message: '다른 계정과 같은 비밀번호는 쓸 수 없습니다.' });
-    }
-    st.rolePass[b.role] = hashPassword(pw);
-  }
-  writeJson(SETTINGS_FILE, st);
-  res.json({ success: true, w: !!st.rolePass.w, f: !!st.rolePass.f });
 });
 
 // 2. 기성 도어 카탈로그 조회/추가/수정/삭제
@@ -1918,6 +1877,10 @@ function startKeepAwake() {
 
 function migrateSettings() {
   const st = readJson(SETTINGS_FILE, DEFAULT_SETTINGS);
+  if (st.rolePass) {
+    delete st.rolePass;
+    writeJson(SETTINGS_FILE, st);
+  }
   // 겉으로 보이는 업체는 Woodpecker만: 피앙세가 들어간 화면 표시값을 바꾸고, 예전 값은 대표만 보는 곳에 보관
   const SHOWN = ['companyName', 'companyOwner', 'bankHolder', 'sealTextTop', 'sealTextBot'];
   if (!st.brandWoodpecker) {

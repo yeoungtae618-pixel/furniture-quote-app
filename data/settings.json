@@ -17,7 +17,7 @@
   "installBase": 250000,
   "installPerMeter": 40000,
   "marginPercent": 25,
-  "depositPercent": 50,
+  "depositPercent": 10,
   "fixedItems": [
     {
       "id": "item-sink",
@@ -43,7 +43,5 @@
       "price": 60000,
       "enabled": true
     }
-  ],
-  "brandWoodpecker": true,
-  "depositSet50": true
+  ]
 }
