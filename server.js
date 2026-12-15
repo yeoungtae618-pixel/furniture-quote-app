@@ -833,9 +833,13 @@ const SKETCH_PROMPT = `당신은 대한민국 맞춤 가구·인테리어 30년 
    - read: 사진에 숫자나 글씨로 직접 적혀 있어서 읽은 항목 이름 목록 (예: ["w", "h", "cooktopType"])
    - 표준 규격, 그림 비율, 짐작으로 채운 값은 read에 넣지 마세요.
    - room에도 같은 방식으로 read 목록을 넣으세요 (width, depth, ceilingHeight 중 읽은 것).
+10. 가장 먼저 사진에 손글씨나 글자로 적힌 숫자를 하나도 빠짐없이 numbers에 적으세요. 각 숫자는 { "v": 숫자, "where": "어디에 적혀 있는지 (예: 꺾인 쪽 하부장 개수대 칸 아래)" }.
+   한 자리씩 또박또박 읽으세요 (9와 8, 6과 0, 1과 7을 헷갈리지 않게). 지운 숫자(줄 그은 숫자)는 빼세요.
+   칸 폭이나 치수에 read: true를 붙일 수 있는 것은 이 numbers 목록에 있는 숫자뿐입니다. 목록에 없는 숫자를 지어내지 마세요.
 
 [반환 JSON 스키마]
 {
+  "numbers": [{ "v": 900, "where": "꺾인 쪽 하부장 개수대 칸 아래" }],
   "summary": "판독 요약 1~2문장 (한국어)",
   "photoRotation": 0,
   "room": {
@@ -1101,6 +1105,8 @@ function normalizeSketchAnalysis(parsed) {
     summary: parsed.summary || `${normalizedItems.length}개 가구/구역 판독 완료`,
     merged,
     photoRotation: [90, 180, 270].includes(Number(parsed.photoRotation)) ? Number(parsed.photoRotation) : 0,
+    // 사진에 적힌 숫자 목록 (칸 숫자 대조용)
+    numbers: (Array.isArray(parsed.numbers) ? parsed.numbers : []).map(n => (typeof n === 'object' && n ? { v: toMm(n.v), where: String(n.where || '').slice(0, 60) } : { v: toMm(n), where: '' })).filter(n => n.v > 0),
     raw: parsed,
     room: {
       name: room.name || '실측 현장 공간',
@@ -1121,9 +1127,20 @@ function segRanges(list) {
   let x = 0;
   return (list || []).map(g => { const r = { t: g.t, a: x, b: x + g.w }; x += g.w; return r; });
 }
-function checkSketchItem(it, ceilH) {
+function checkSketchItem(it, ceilH, nums) {
   const out = [];
   if (it.category !== 'sink') return out;
+  // 숫자 대조: 사진에서 읽었다는 칸 폭이 사진에 적힌 숫자 목록에 없으면 지어낸 숫자
+  if (Array.isArray(nums) && nums.length) {
+    const have = new Set(nums.map(n => n.v));
+    Object.keys(SEG_LIST_NAMES).forEach(key => (it[key] || []).forEach((g, i) => {
+      g.suspect = false;
+      if (g.read && !have.has(g.w)) {
+        g.suspect = true;
+        out.push({ key, kind: 'invented', msg: `${SEG_LIST_NAMES[key]} ${i + 1}번 칸 ${g.w.toLocaleString()}은 사진에 적힌 숫자 목록에 없습니다` });
+      }
+    }));
+  }
   const bent = it.layout === 'L' || it.layout === 'R';
   const lists = [['segments', it.w], ['upperSegments', it.w]];
   if (bent || it.layout === 'U') lists.push(['wingSegments', it.sideLength], ['wingUpperSegments', it.sideLength]);
@@ -1170,16 +1187,35 @@ function checkSketchItem(it, ceilH) {
   }
   return out;
 }
+// 사진에 적힌 숫자 중 어디에도 안 쓰인 것 (칸 폭·치수 어디에도 없음) → 빠뜨렸거나 잘못 읽은 것
+function unusedNumbers(analysis) {
+  const nums = analysis && Array.isArray(analysis.numbers) ? analysis.numbers : [];
+  if (!nums.length) return [];
+  const used = new Set();
+  const room = analysis.room || {};
+  [room.width, room.depth, room.ceilingHeight].forEach(v => used.add(v));
+  (analysis.items || []).forEach(it => {
+    ['w', 'd', 'h', 'sideLength', 'upperH', 'upperD', 'midH', 'moldH', 'backShelf', 'sinkW', 'cookW'].forEach(k => used.add(it[k]));
+    Object.keys(SEG_LIST_NAMES).forEach(key => (it[key] || []).forEach(g => { used.add(g.w); if (g.h) used.add(g.h); }));
+  });
+  return nums.filter(n => n.v >= 100 && n.v <= 3000 && !used.has(n.v));
+}
 function checkSketch(analysis) {
   const ceilH = analysis && analysis.room ? analysis.room.ceilingHeight : 0;
-  return (analysis && analysis.items || []).flatMap(it => checkSketchItem(it, ceilH).map(p => ({ ...p, item: it })));
+  const nums = analysis && analysis.numbers;
+  const out = (analysis && analysis.items || []).flatMap(it => checkSketchItem(it, ceilH, nums).map(p => ({ ...p, item: it })));
+  const sink = (analysis && analysis.items || []).find(it => it.category === 'sink');
+  if (sink) unusedNumbers(analysis).forEach(n => out.push({ key: 'numbers', kind: 'unused', msg: `사진에 적힌 ${n.v.toLocaleString()}${n.where ? '(' + n.where + ')' : ''}이 어느 칸·치수에도 안 쓰였습니다`, item: sink }));
+  return out;
 }
 // 다시 물어봐도 합계가 안 맞으면: 고쳐도 되는 칸 하나만 맞춘다 (사진에서 읽지 못한 칸 1개, 없으면 빈칸)
 function autoFixSketch(analysis) {
   const ceilH = analysis.room ? analysis.room.ceilingHeight : 0;
+  const nums = analysis.numbers;
+  const unused = unusedNumbers(analysis);
   (analysis.items || []).forEach(it => {
     const fixed = [];
-    checkSketchItem(it, ceilH).filter(p => p.kind === 'sum').forEach(p => {
+    checkSketchItem(it, ceilH, nums).filter(p => p.kind === 'sum').forEach(p => {
       const list = it[p.key];
       const unread = list.filter(g => !g.read && g.t !== 'corner');
       const cand = unread.length === 1 ? unread[0] : (list.filter(g => g.t === 'open').length === 1 ? list.find(g => g.t === 'open') : null);
@@ -1191,7 +1227,8 @@ function autoFixSketch(analysis) {
       fixed.push(`${SEG_LIST_NAMES[p.key]} ${list.indexOf(cand) + 1}번 칸 ${old.toLocaleString()} → ${cand.w.toLocaleString()} (합계 맞춤)`);
     });
     if (fixed.length && it.notes) it.notes = it.notes.split(' / ').filter(t => !/칸 합계 \d+mm가/.test(t)).join(' / ');
-    const problems = checkSketchItem(it, ceilH).map(p => ({ key: p.key, kind: p.kind, msg: p.msg }));
+    const problems = checkSketchItem(it, ceilH, nums).map(p => ({ key: p.key, kind: p.kind, msg: p.msg }));
+    if (it.category === 'sink') unused.forEach(n => problems.push({ key: 'numbers', kind: 'unused', msg: `사진에 적힌 ${n.v.toLocaleString()}${n.where ? '(' + n.where + ')' : ''}이 어느 칸에도 안 쓰임` }));
     it.check = { problems, fixed, retried: Boolean(analysis.retried) };
     if (problems.length || fixed.length) it.uncertain = true;
   });
