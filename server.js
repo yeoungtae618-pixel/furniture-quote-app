@@ -818,12 +818,13 @@ const SKETCH_PROMPT = `당신은 대한민국 맞춤 가구·인테리어 30년 
      "corner"(ㄱ자 코너 부분), "sink"(개수대), "cook"(가스레인지/인덕션 칸), "drawer"(서랍), "door"(일반 수납 문), "filler"(마감재·휠라, 보통 20~100mm), "open"(빈칸·오픈), "dishwasher"(식기세척기), "micro"(전자레인지·오븐 자리), "spice"(양념장·좁은 빼는 장), "ep"(벽 끝 EP 마감판)
      "unknown"(종류를 모름). 종류는 사진에 글자로 적혀 있거나 그림(싱크볼, 화구 동그라미, 서랍 줄, 문 손잡이)으로 분명히 보일 때만 적으세요. 폭만 적혀 있고 무슨 칸인지 안 보이면 반드시 "unknown"으로 두세요. 특히 양념장·전자레인지·식기세척기·서랍은 사진에 그렇게 적혀 있거나 그려져 있을 때만 쓰고, 표준 주방 구성으로 짐작해서 넣으면 안 됩니다.
      가스대·전자레인지 칸 밑이 서랍이면 그 칸에 "under": "drawer"를 붙이세요.
-     칸 폭의 합은 w와 같아야 합니다. 칸 구분이 안 보이면 빈 배열 []로 두세요.
-   - upperSegments: 상부장 정면을 왼쪽부터 오른쪽까지 칸으로 나눈 목록. 형식은 segments와 같고 종류는 "door"(상부장 문), "hood"(후드가 들어가는 칸), "open"(상부장 없는 빈칸), "filler"(마감), "ep"(EP 마감판), "corner"(코너), "unknown"(종류를 모름). 종류가 사진에 안 보이면 "unknown"으로 두세요. 합은 w와 같아야 합니다. 어떤 칸만 다른 칸보다 높이가 짧게 적혀 있으면(예: 후드 박스 180) 그 칸에 "h": 180 을 넣으세요. 상부장 칸 치수가 적혀 있으면 빠짐없이 적으세요. 상부장이 없거나 칸 구분이 안 보이면 [].
+     칸 폭은 사진에 적힌 숫자를 그대로 적으세요. 합계가 w와 안 맞아도 숫자를 바꾸거나 깎지 마세요 (합계는 프로그램이 따로 점검합니다). 숫자가 안 적힌 칸만 read를 false로 하고 그림 비율로 적으세요. 칸 구분이 안 보이면 빈 배열 []로 두세요.
+     가스레인지·인덕션 그림(화구 동그라미)이 있는 칸은 그 밑이 서랍이어도 반드시 "cook"으로 적고 "under": "drawer"를 붙이세요. 싱크볼 그림이 있는 칸은 "sink"입니다.
+   - upperSegments: 상부장 정면을 왼쪽부터 오른쪽까지 칸으로 나눈 목록. 형식은 segments와 같고 종류는 "door"(상부장 문), "hood"(후드가 들어가는 칸), "open"(상부장 없는 빈칸), "filler"(마감), "ep"(EP 마감판), "corner"(코너), "unknown"(종류를 모름). 종류가 사진에 안 보이면 "unknown"으로 두세요. 적힌 숫자를 그대로 적고 합계에 맞추려고 바꾸지 마세요. 어떤 칸만 다른 칸보다 높이가 짧게 적혀 있으면(예: 후드 박스 180) 그 칸에 "h": 180 을 넣으세요. 상부장 칸 치수가 적혀 있으면 빠짐없이 적으세요. 상부장이 없거나 칸 구분이 안 보이면 [].
    - hoodType: 후드가 상부장 안에 들어가면(히든·빌트인·슬라이딩 후드) "hidden", 벽에 거는 침니 후드면 "chimney", 언급이 없으면 null.
    - 상부장 높이·깊이가 적혀 있으면 upperH·upperD에 꼭 적고 read에 넣으세요.
    - ㄱ자·ㄷ자는 꺾인 쪽도 반드시 칸으로 적으세요. 메모(notes)에만 적고 빠뜨리면 안 됩니다. 가스대·후드가 꺾인 쪽에 있는 경우가 많습니다.
-     wingSegments: 꺾인 쪽 하부장 칸 목록. 코너에서 시작해서 꺾인 쪽 끝까지 순서대로. 형식은 segments와 같고 합은 sideLength와 같아야 합니다. 첫 칸은 보통 "corner"이고, 그 폭은 정면 하부장 깊이까지 포함한 길이입니다 (예: 문 앞 440 + 깊이 600 = 1040).
+     wingSegments: 꺾인 쪽 하부장 칸 목록. 코너에서 시작해서 꺾인 쪽 끝까지 순서대로. 형식은 segments와 같고, 적힌 숫자를 그대로 적으세요 (합계를 맞추려고 바꾸지 말 것). 첫 칸은 보통 "corner"이고, 그 폭은 정면 하부장 깊이까지 포함한 길이입니다 (예: 문 앞 440 + 깊이 600 = 1040).
      wingUpperSegments: 꺾인 쪽 상부장 칸 목록. 코너에서 시작. 꺾인 쪽에 상부장이 없고 후드만 있으면 후드 앞뒤는 "open"으로 채워 합이 sideLength가 되게 하세요. 없으면 [].
      후드 칸("hood")은 후드가 실제로 있는 쪽 목록(정면이면 upperSegments, 꺾인 쪽이면 wingUpperSegments)에 넣으세요. 후드 박스 폭(예: 965)을 칸 폭으로 하고, 양옆 마감판(EP)은 "ep"로 적으세요.
    - moldH: 상부장 위 천장 몰딩 높이가 적혀 있으면 mm (예: 90). 전체 높이(바닥~천장, 예: 2290)가 적혀 있으면 room.ceilingHeight에 적으세요.
@@ -1158,6 +1159,10 @@ function checkSketchItem(it, ceilH) {
       out.push({ key: hoodSide[1], kind: 'hood', msg: `후드(${Math.round(h.a)}~${Math.round(h.b)})가 가스 칸(${Math.round(c.a)}~${Math.round(c.b)}) 위에 있지 않습니다` });
     }
   }
+  // 싱크대에는 개수대 칸과 가열대 칸이 있어야 함 (후드·가스 종류가 있는데 가스 칸이 없으면 빠뜨린 것)
+  const allLower = [...segs, ...(it.wingSegments || [])];
+  if (allLower.length && !allLower.some(g => g.t === 'sink')) out.push({ key: 'segments', kind: 'missing', msg: '하부장 칸 중에 개수대(sink) 칸이 없습니다. 싱크볼이 그려진 칸을 찾아 "sink"로 적어야 합니다' });
+  if (allLower.length && !allLower.some(g => g.t === 'cook') && (it.cooktopType || hoodSide)) out.push({ key: 'segments', kind: 'missing', msg: '가스레인지/후드가 있는데 하부장 칸 중에 가스(cook) 칸이 없습니다. 화구가 그려진 칸을 "cook"으로 적어야 합니다' });
   // 높이 합 = 천장 (몰딩이 적혀 있을 때)
   if (it.hasUpper && it.moldH && ceilH) {
     const sum = (it.h || 0) + (it.midH || 0) + (it.upperH || 0) + it.moldH;
