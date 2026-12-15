@@ -1234,10 +1234,15 @@ class Furniture3DEngine {
     return list.length && Math.abs(sum - total) <= total * 0.1 ? list : null;
   }
 
-  // ㄱ자 코너·날개 폭(m). 사진에서 읽은 코너 칸 폭이 있으면 그 값
+  // 꺾인 쪽 장 깊이(m) = 본체 깊이. (예전에는 코너 칸 폭을 깊이로 써서, 코너가 1000이면 날개장이 1000 깊이로 그려졌음)
   wingD(lowerD) {
-    const w = Number(this.spec.wingDepth) / 1000;
-    return w > 0.2 && w < 1.5 ? w : lowerD;
+    return lowerD;
+  }
+
+  // 정면에서 코너 칸이 차지하는 폭(m). 사진의 코너 칸 폭 (깊이보다 크면 남는 만큼 막힌 코너)
+  cornerW(lowerD) {
+    const w = (Number(this.spec.cornerWidth) || Number(this.spec.wingDepth)) / 1000;
+    return w > 0.2 && w < 1.8 ? Math.max(w, lowerD) : lowerD;
   }
 
   // 상부장 칸 목록(사진에서 읽은 것). 없거나 전체 가로와 크게 다르면 null → 하부장 칸을 따라감
@@ -1401,11 +1406,11 @@ class Furniture3DEngine {
         counterW = Math.max(1.0, totalW - tallW);
       }
     } else if (isLeftL) {
-      const wD = this.wingD(lowerD);
+      const wD = this.cornerW(lowerD);
       lowerStartX = startX + wD;
       counterW = isRightTall ? Math.max(1.0, totalW - wD - tallW) : Math.max(1.0, totalW - wD);
     } else if (isRightL) {
-      const wD = this.wingD(lowerD);
+      const wD = this.cornerW(lowerD);
       lowerStartX = isLeftTall ? (startX + tallW) : startX;
       counterW = isLeftTall ? Math.max(1.0, totalW - wD - tallW) : Math.max(1.0, totalW - wD);
     } else if (isU || isPeninsula) {
@@ -2732,7 +2737,7 @@ class Furniture3DEngine {
     const bodyH = lowerH - topT - plinthH;
     const bodyY = plinthH + bodyH / 2;
     const T = 0.018;
-    const wD = this.wingD(lowerD); // 코너(날개) 폭: 사진 치수, 없으면 본체 깊이
+    const wD = this.cornerW(lowerD); // 정면 쪽 코너 칸 폭: 사진 치수, 없으면 본체 깊이
 
     const cornerX = isLeft ? (startX + wD / 2) : (startX + totalW - wD / 2);
     const cornerZ = lowerD / 2;
@@ -3895,7 +3900,7 @@ class Furniture3DEngine {
     const roomKeys = new Set(['layoutType', 'sideLength', 'totalWidth', 'ceilingHeight', 'wallDesign', 'floorDesign']);
     const kitchenKeys = new Set([
       'category', 'wardrobeDepth', 'islandDepth', 'layoutType', 'sideLength', 'wingHasUpper',
-      'totalWidth', 'ceilingHeight', 'lowerHeight', 'lowerDepth', 'sinkBayWidth', 'prepBayWidth', 'cooktopBayWidth', 'bayOrder', 'segments', 'upperSegments', 'wingDepth', 'wingSegments', 'wingUpperSegments', 'backShelf', 'moldHeight',
+      'totalWidth', 'ceilingHeight', 'lowerHeight', 'lowerDepth', 'sinkBayWidth', 'prepBayWidth', 'cooktopBayWidth', 'bayOrder', 'segments', 'upperSegments', 'wingDepth', 'cornerWidth', 'wingSegments', 'wingUpperSegments', 'backShelf', 'moldHeight',
       'tallCabinet', 'tallCabinetWidth', 'tallCabinetType',
       'upperHeight', 'upperDepth', 'midwayHeight', 'hasUpperCabinets',
       'doorColor', 'doorStyle', 'countertopType', 'handleType', 'handleColor',

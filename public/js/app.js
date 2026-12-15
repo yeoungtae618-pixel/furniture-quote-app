@@ -544,6 +544,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       segments: null,
       upperSegments: null,
       wingDepth: null,
+      cornerWidth: null,
       wingSegments: null,
       wingUpperSegments: null,
       backShelf: null,
