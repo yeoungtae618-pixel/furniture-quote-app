@@ -150,58 +150,9 @@
     };
   }
 
-  // ---------------------------------------------------------------
-  // 공장 산출식 요약
-  // ---------------------------------------------------------------
-  function setupFormula() {
-    const view = document.getElementById('view-formula');
-    const grid = document.getElementById('formula-layout-grid');
-    if (!view || !grid) return;
-    const tiles = [['std-grand-total', '고객 견적 (VAT 포함)'], ['comp-raw-total-cost', '제조 원가'], ['comp-profit-amount', '예상 마진'], ['comp-profit-margin', '마진율'], ['nesting-sheet-count', '필요 원장']];
-    const bar = document.createElement('div');
-    bar.className = 'formula-summary';
-    bar.innerHTML = tiles.map(t => `<div class="kpi-card"><div class="kpi-title">${t[1]}</div><div class="kpi-value" id="sum-${t[0]}">-</div></div>`).join('');
-    view.insertBefore(bar, grid);
-
-    const prices = document.createElement('details');
-    prices.className = 'formula-details';
-    prices.innerHTML = '<summary>단가 설정</summary><div class="formula-price-grid"></div>';
-    const priceGrid = prices.lastElementChild;
-    const card = document.getElementById('formula-sink-main-w').closest('.card');
-    ['formula-countertop-price', 'formula-door-price', 'formula-closet-install-price'].forEach(id => priceGrid.appendChild(document.getElementById(id).parentElement));
-    const board = document.getElementById('formula-rawboard-price').parentElement.parentElement;
-    priceGrid.appendChild(board);
-    card.appendChild(prices);
-
-    const fold = (id, title) => {
-      const table = document.getElementById(id).closest('table');
-      const box = document.createElement('details');
-      box.className = 'formula-details';
-      box.innerHTML = `<summary>${title}</summary>`;
-      table.parentNode.insertBefore(box, table);
-      box.appendChild(table);
-    };
-    fold('val-closet-calc', '산출 내역 보기');
-    fold('comp-raw-sheet-cost', '원가 내역 보기');
-
-    const sync = () => {
-      tiles.forEach(t => {
-        const from = document.getElementById(t[0]);
-        const to = document.getElementById('sum-' + t[0]);
-        if (from && to.textContent !== from.textContent.trim()) to.textContent = from.textContent.trim();
-      });
-      view.querySelectorAll('td[id^="val-"]').forEach(td => {
-        td.parentElement.style.display = /^(-|0원)$/.test(td.textContent.trim()) ? 'none' : '';
-      });
-    };
-    new MutationObserver(sync).observe(grid, { childList: true, subtree: true, characterData: true });
-    sync();
-  }
-
   document.addEventListener('DOMContentLoaded', () => {
     bindSms();
     document.querySelectorAll('[data-nav="company"]').forEach(b => b.addEventListener('click', loadSmsConfig));
-    setupFormula();
   });
 
   // ---------------------------------------------------------------
