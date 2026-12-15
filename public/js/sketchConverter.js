@@ -1010,7 +1010,9 @@
           ${num('뒷선반 깊이', 'backShelf', item.backShelf, item)}
         </div>
       </div>`;
-    const probs = checkItem(item);
+    // 판독 당시 숫자 대조 결과 (사진에 없는 숫자, 안 쓰인 숫자) — 표를 고친 칸은 빠짐
+    const numProbs = item.check && item.check.problems ? item.check.problems.filter(p => p.kind === 'unused' || (p.kind === 'invented' && (item[p.key] || []).some(g => g.suspect && g.read))).map(p => p.msg) : [];
+    const probs = checkItem(item).concat(numProbs);
     const fixedNotes = item.check && item.check.fixed ? item.check.fixed : [];
     const checkBox = `<div class="seg-check ${probs.length ? 'bad' : 'ok'}">
         <b>${probs.length ? `자동 점검: 맞지 않는 곳 ${probs.length}개` : '자동 점검: 칸 합계·코너·후드·높이 모두 맞음'}</b>${item.check && item.check.retried ? ' <span>(AI에 한 번 다시 물어봄)</span>' : ''}
@@ -1025,7 +1027,7 @@
       const status = !list.length ? '<b class="seg-empty">칸 없음 (자동으로 그림)</b>' : (Math.abs(diff) <= 5 ? `<b class="seg-ok">합계 ${sum.toLocaleString()} ${diff ? '≈' : '='} ${target.toLocaleString()}</b>` : `<b class="seg-bad">합계 ${sum.toLocaleString()} / 길이 ${target.toLocaleString()} (${diff > 0 ? '+' : ''}${diff.toLocaleString()})</b>`);
       return `<div class="seg-sec" data-sec="${sec.key}">
         <div class="seg-sec-head">${sec.title} <span>${sec.dir}</span>${tag(item, sec.key)} ${status}</div>
-        ${list.map((g, i) => `<div class="seg-row${g.fixed ? ' seg-fixed' : ''}${g.t === 'unknown' || !sec.types[g.t] ? ' seg-unknown' : ''}" data-i="${i}" title="${g.fixed ? `자동 맞춤: 원래 ${g.fixed}` : (g.read ? '사진에서 읽음' : 'AI 짐작 또는 직접 입력')}">
+        ${list.map((g, i) => `<div class="seg-row${g.fixed || (g.suspect && g.read) ? ' seg-fixed' : ''}${g.t === 'unknown' || !sec.types[g.t] ? ' seg-unknown' : ''}" data-i="${i}" title="${g.fixed ? `자동 맞춤: 원래 ${g.fixed}` : (g.read ? '사진에서 읽음' : 'AI 짐작 또는 직접 입력')}">
           <span class="seg-no ${g.fixed ? 'fx' : (g.read ? 'rd' : 'gs')}">${i + 1}</span>
           <select data-f="t" class="form-control">${options(sec.types, sec.types[g.t] ? g.t : 'unknown')}</select>
           <input type="number" data-f="w" class="form-control" value="${esc(g.w)}" step="10" aria-label="폭">
@@ -1059,6 +1061,7 @@
             else if (el.dataset.f === 'under') { if (el.checked) g.under = 'drawer'; else delete g.under; }
             g.read = false;
             delete g.fixed;
+            delete g.suspect;
             touch();
           };
         });
