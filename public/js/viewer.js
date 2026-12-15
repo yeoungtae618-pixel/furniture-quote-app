@@ -378,13 +378,13 @@ document.addEventListener('DOMContentLoaded', async () => {
       ? s.includedItems
       : (settings.fixedItems || []).filter(i => i.enabled).map(i => i.name);
 
-    const supName = settings.companyName || '피앙세가구';
+    const supName = settings.companyName || 'Woodpecker';
     const supOwner = settings.companyOwner || '대표 홍길동';
     const supPhone = settings.companyPhone || '010-0000-0000';
     const supBizNo = settings.companyBizNo || '123-45-67890';
     const supAddr = settings.companyAddress || '경기도 남양주시 가구공단로 123';
     const sealTop = settings.sealTextTop || (supName.length >= 3 ? supName.substring(0, 3) : supName);
-    const sealBot = settings.sealTextBot || '가구인';
+    const sealBot = settings.sealTextBot || '팩커';
 
     // 상단 헤더 & 문서 기본정보
     setText('view-company-name', supName);

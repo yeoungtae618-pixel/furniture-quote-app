@@ -1296,7 +1296,7 @@
               <div class="grid-2" style="margin-bottom:12px;">
                 <div>
                   <label class="field-label">상호 <span style="color:var(--brand);">*</span></label>
-                  <input type="text" id="biz-company-name" class="input-control" value="피앙세가구" placeholder="예: 피앙세가구">
+                  <input type="text" id="biz-company-name" class="input-control" value="Woodpecker" placeholder="예: Woodpecker">
                 </div>
                 <div>
                   <label class="field-label">대표자 성명 <span style="color:var(--brand);">*</span></label>
@@ -1342,7 +1342,7 @@
                 </div>
                 <div>
                   <label class="field-label">예금주</label>
-                  <input type="text" id="biz-bank-holder" class="input-control" value="피앙세가구" placeholder="예: 피앙세가구">
+                  <input type="text" id="biz-bank-holder" class="input-control" value="" placeholder="통장 예금주 이름 그대로">
                 </div>
               </div>
             </div>
@@ -1362,11 +1362,11 @@
                   <div class="grid-2" style="margin-bottom:8px;">
                     <div>
                       <label class="field-label">윗줄 (3~4자)</label>
-                      <input type="text" id="biz-seal-top" class="input-control" value="피앙세" maxlength="4">
+                      <input type="text" id="biz-seal-top" class="input-control" value="우드" maxlength="4">
                     </div>
                     <div>
                       <label class="field-label">아랫줄 (3~4자)</label>
-                      <input type="text" id="biz-seal-bot" class="input-control" value="가구인" maxlength="4">
+                      <input type="text" id="biz-seal-bot" class="input-control" value="팩커" maxlength="4">
                     </div>
                   </div>
 
@@ -1378,8 +1378,8 @@
                   <svg id="biz-preview-seal" class="supplier-seal-svg" style="width:58px; height:58px;" viewBox="0 0 64 64">
                     <rect x="6" y="6" width="52" height="52" rx="6" fill="none" stroke="#B83227" stroke-width="3"/>
                     <rect x="11" y="11" width="42" height="42" rx="3" fill="none" stroke="#B83227" stroke-width="1"/>
-                    <text id="biz-seal-preview-top" x="32" y="29" text-anchor="middle" fill="#B83227" font-size="13" font-weight="800" font-family="serif">피앙세</text>
-                    <text id="biz-seal-preview-bot" x="32" y="46" text-anchor="middle" fill="#B83227" font-size="13" font-weight="800" font-family="serif">가구인</text>
+                    <text id="biz-seal-preview-top" x="32" y="29" text-anchor="middle" fill="#B83227" font-size="13" font-weight="800" font-family="serif">우드</text>
+                    <text id="biz-seal-preview-bot" x="32" y="46" text-anchor="middle" fill="#B83227" font-size="13" font-weight="800" font-family="serif">팩커</text>
                   </svg>
                 </div>
               </div>
@@ -1405,12 +1405,12 @@
             <div class="card-body" style="padding:14px; background:#fdfdfc; border-radius:0 0 10px 10px;">
               <div style="border:1px solid #C9C9C9; padding:12px; border-radius:6px; font-size:11.5px; line-height:1.6; background:#fff;">
                 <div style="font-weight:700; color:#4F4F4F; border-bottom:1px solid #eee; padding-bottom:4px; margin-bottom:6px;">공급자 (을) 정보</div>
-                <div>상 호 : <strong id="pv-biz-name">피앙세가구</strong></div>
+                <div>상 호 : <strong id="pv-biz-name">Woodpecker</strong></div>
                 <div>대표자 : <span id="pv-biz-owner">대표 홍길동</span> (인)</div>
                 <div>사업자번호 : <span id="pv-biz-no">123-45-67890</span></div>
                 <div>주 소 : <span id="pv-biz-addr">경기도 남양주시 가구공단로 123</span></div>
                 <div style="margin-top:6px; padding-top:6px; border-top:1px dashed #eee; color:var(--brand-dark); font-weight:600;">
-                  입금 : <span id="pv-biz-bank">국민은행 123402-04-567890 (피앙세가구)</span>
+                  입금 : <span id="pv-biz-bank">국민은행 123402-04-567890 </span>
                 </div>
               </div>
             </div>
@@ -1423,12 +1423,12 @@
             </div>
             <div class="card-body" style="padding:14px;">
               <div style="background:#e9f0ea; padding:12px; border-radius:12px; font-size:11.5px; line-height:1.6; color:#233026; border:1px solid #d0e0d2;">
-                <div style="font-weight:700; color:#2e5c38; margin-bottom:4px;" id="pv-sms-header">[피앙세가구] 맞춤 씽크대 공급계약</div>
+                <div style="font-weight:700; color:#2e5c38; margin-bottom:4px;" id="pv-sms-header">[Woodpecker] 맞춤 씽크대 공급계약</div>
                 <div style="margin-bottom:6px;">김민수 고객님, 실측 3D · 2D 평면 도면 및 정식 공급계약서가 도착했습니다.</div>
                 <div style="font-size:11px; color:#4a5c4e;">
                   • 계약 공급가액: 3,450,000원<br>
                   • 계약금(10%): 340,000원<br>
-                  • 입금: <span id="pv-sms-bank">국민은행 123402-04-567890 (피앙세가구)</span><br>
+                  • 입금: <span id="pv-sms-bank">국민은행 123402-04-567890 </span><br>
                   • 문의: <span id="pv-sms-phone">010-0000-0000</span>
                 </div>
                 <div style="margin-top:6px; font-weight:600; color:#1b4324; word-break:break-all;">
@@ -1468,6 +1468,25 @@
               <button type="button" class="btn-primary btn-sm" data-role-save="f">저장</button>
               <button type="button" class="btn-outline btn-sm" data-role-clear="f">끄기</button></div>
           </div>
+        </div>
+      </div>
+      <div class="card" id="partner-settings" style="max-width:1120px; margin-top:20px;">
+        <div class="card-header"><div class="card-title">F 업체(제작사) 정보 · 비공개</div><span class="badge">대표만 보임</span></div>
+        <div class="card-body">
+          <p class="flow-note" style="margin-top:0;">여기 적은 정보는 대표 계정의 이 화면에서만 보입니다. 고객 화면·계약서·가견적서·문자·W/F 업체 화면에는 나가지 않습니다.</p>
+          <div class="order-form-grid">
+            <label class="field-label">상호<input type="text" class="input-control" data-partner="name" autocomplete="off"></label>
+            <label class="field-label">대표자<input type="text" class="input-control" data-partner="owner" autocomplete="off"></label>
+            <label class="field-label">사업자등록번호<input type="text" class="input-control" data-partner="bizNo" autocomplete="off"></label>
+            <label class="field-label">연락처<input type="tel" class="input-control" data-partner="phone" autocomplete="off"></label>
+            <label class="field-label" style="grid-column:1/-1;">주소<input type="text" class="input-control" data-partner="address" autocomplete="off"></label>
+            <label class="field-label">은행<input type="text" class="input-control" data-partner="bankName" autocomplete="off"></label>
+            <label class="field-label">계좌번호<input type="text" class="input-control" data-partner="bankAccount" autocomplete="off"></label>
+            <label class="field-label">예금주<input type="text" class="input-control" data-partner="bankHolder" autocomplete="off"></label>
+            <label class="field-label" style="grid-column:1/-1;">메모 (정산 조건 등)<textarea class="input-control" rows="3" data-partner="memo"></textarea></label>
+          </div>
+          <div id="partner-backup" class="flow-note"></div>
+          <div class="order-actions"><button type="button" class="btn-primary btn-sm" id="btn-save-partner">저장</button></div>
         </div>
       </div>
     </section>

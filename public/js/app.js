@@ -1871,7 +1871,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       <div style="border:2px solid #222222; padding:22px 24px; background:#fff; color:#1A1A1A;">
         <div style="display:flex; justify-content:space-between; align-items:flex-start; border-bottom:2px solid #222222; padding-bottom:12px; margin-bottom:14px;">
           <div>
-            <div style="font-size:19px; font-weight:800; color:#222222;">${settings.companyName || '피앙세가구'} 현장 실측 체크시트 및 시공 지시서</div>
+            <div style="font-size:19px; font-weight:800; color:#222222;">${settings.companyName || 'Woodpecker'} 현장 실측 체크시트 및 시공 지시서</div>
             <div style="font-size:11px; color:#626262; margin-top:3px;">주방 맞춤 가구 제작 공장 전용 실측 도면 연동 시트</div>
           </div>
           <div style="text-align:right; font-size:11.5px; color:#3E3E3E;">
@@ -1986,7 +1986,7 @@ document.addEventListener('DOMContentLoaded', async () => {
           </div>
           <div style="text-align:right;">
             <div style="font-size:11.5px; color:#626262;">발주 계약금 (${settings.depositPercent || 50}%): <strong>${state.orderGrandDeposit.toLocaleString()}원</strong></div>
-            <div style="font-size:10.5px; color:#626262;">입금계좌: ${settings.bankName || '국민은행'} ${settings.bankAccount || '123402-04-567890'} (${settings.bankHolder || '피앙세가구'})</div>
+            <div style="font-size:10.5px; color:#626262;">입금계좌: ${settings.bankName || '국민은행'} ${settings.bankAccount || '123402-04-567890'} (${settings.bankHolder || ''})</div>
           </div>
         </div>
 
@@ -2224,7 +2224,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 
     // 발송될 문자 내용 미리보기
-    const smsCompany = settings.companyName || '피앙세가구';
+    const smsCompany = settings.companyName || 'Woodpecker';
     const smsBank = `${settings.bankName || '국민은행'} ${settings.bankAccount || '123402-04-567890'} (예금주: ${settings.bankHolder || smsCompany})`;
 
     let itemsText = '';
@@ -2332,7 +2332,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     const sealTopEl = document.getElementById('biz-seal-top');
     const sealBotEl = document.getElementById('biz-seal-bot');
 
-    if (nameEl) nameEl.value = settings.companyName || '피앙세가구';
+    if (nameEl) nameEl.value = settings.companyName || 'Woodpecker';
     if (ownerEl) ownerEl.value = settings.companyOwner || '';
     if (biznoEl) biznoEl.value = settings.companyBizNo || '';
     if (phoneEl) phoneEl.value = settings.companyPhone || '';
@@ -2340,23 +2340,23 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (bankEl) bankEl.value = settings.bankName || '';
     if (acctEl) acctEl.value = settings.bankAccount || '';
     if (holderEl) holderEl.value = settings.bankHolder || '';
-    if (sealTopEl) sealTopEl.value = settings.sealTextTop || '피앙세';
-    if (sealBotEl) sealBotEl.value = settings.sealTextBot || '가구인';
+    if (sealTopEl) sealTopEl.value = settings.sealTextTop || '우드';
+    if (sealBotEl) sealBotEl.value = settings.sealTextBot || '팩커';
 
     updateCompanyLivePreview();
   }
 
   function updateCompanyLivePreview() {
-    const name = (document.getElementById('biz-company-name')?.value || settings.companyName || '피앙세가구').trim();
+    const name = (document.getElementById('biz-company-name')?.value || settings.companyName || 'Woodpecker').trim();
     const owner = (document.getElementById('biz-company-owner')?.value || settings.companyOwner || '대표 홍길동').trim();
     const bizno = (document.getElementById('biz-company-bizno')?.value || settings.companyBizNo || '123-45-67890').trim();
     const phone = (document.getElementById('biz-company-phone')?.value || settings.companyPhone || '010-0000-0000').trim();
     const addr = (document.getElementById('biz-company-address')?.value || settings.companyAddress || '경기도 남양주시 가구공단로 123').trim();
     const bank = (document.getElementById('biz-bank-name')?.value || settings.bankName || '국민은행').trim();
     const acct = (document.getElementById('biz-bank-account')?.value || settings.bankAccount || '123402-04-567890').trim();
-    const holder = (document.getElementById('biz-bank-holder')?.value || settings.bankHolder || '피앙세가구').trim();
-    const sealTop = (document.getElementById('biz-seal-top')?.value || settings.sealTextTop || '피앙세').trim();
-    const sealBot = (document.getElementById('biz-seal-bot')?.value || settings.sealTextBot || '가구인').trim();
+    const holder = (document.getElementById('biz-bank-holder')?.value || settings.bankHolder || '').trim();
+    const sealTop = (document.getElementById('biz-seal-top')?.value || settings.sealTextTop || '우드').trim();
+    const sealBot = (document.getElementById('biz-seal-bot')?.value || settings.sealTextBot || '팩커').trim();
 
     // 계약서 공급자 날인 박스 미리보기
     const pvName = document.getElementById('pv-biz-name');
@@ -2404,7 +2404,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     btnSaveBiz.addEventListener('click', async () => {
       // 사업자 정보 칸만 보냄 (다른 화면의 단가 값을 옛 값으로 덮어쓰지 않도록)
       const updated = {
-        companyName: document.getElementById('biz-company-name').value.trim() || '피앙세가구',
+        companyName: document.getElementById('biz-company-name').value.trim() || 'Woodpecker',
         companyOwner: document.getElementById('biz-company-owner').value.trim(),
         companyBizNo: document.getElementById('biz-company-bizno').value.trim(),
         companyPhone: document.getElementById('biz-company-phone').value.trim(),
@@ -2412,8 +2412,8 @@ document.addEventListener('DOMContentLoaded', async () => {
         bankName: document.getElementById('biz-bank-name').value.trim(),
         bankAccount: document.getElementById('biz-bank-account').value.trim(),
         bankHolder: document.getElementById('biz-bank-holder').value.trim(),
-        sealTextTop: document.getElementById('biz-seal-top').value.trim() || '피앙세',
-        sealTextBot: document.getElementById('biz-seal-bot').value.trim() || '가구인'
+        sealTextTop: document.getElementById('biz-seal-top').value.trim() || '우드',
+        sealTextBot: document.getElementById('biz-seal-bot').value.trim() || '팩커'
       };
 
       try {
