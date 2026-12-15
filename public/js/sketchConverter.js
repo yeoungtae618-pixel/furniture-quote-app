@@ -934,6 +934,85 @@
     }).filter(Boolean);
   }
 
+  // 칸 치수표: 정면·꺾인 쪽, 하부·상부. 이 표 숫자대로 2D·3D를 그린다
+  const LOWER_TYPES = { corner: '코너', sink: '개수대', cook: '가스대', drawer: '서랍', door: '수납(문)', micro: '전자레인지', spice: '양념장', dishwasher: '식세기', filler: '마감', open: '빈칸' };
+  const UPPER_TYPES = { door: '상부장(문)', hood: '후드', corner: '코너', filler: '마감', open: '빈칸(없음)' };
+  function segSections(item) {
+    const out = [{ key: 'segments', title: '정면 하부장', dir: '왼쪽부터', target: item.w, types: LOWER_TYPES }];
+    if (item.hasUpper !== false) out.push({ key: 'upperSegments', title: '정면 상부장', dir: '왼쪽부터', target: item.w, types: UPPER_TYPES });
+    if (item.layout && item.layout !== 'I') {
+      out.push({ key: 'wingSegments', title: '꺾인 쪽 하부장', dir: '코너부터 끝까지', target: item.sideLength, types: LOWER_TYPES });
+      if (item.hasUpper !== false) out.push({ key: 'wingUpperSegments', title: '꺾인 쪽 상부장', dir: '코너부터 끝까지', target: item.sideLength, types: UPPER_TYPES });
+    }
+    return out;
+  }
+  function segTables(item, options, tag) {
+    return `<div class="seg-tables"><div class="seg-tables-title">칸 치수표 <span>여기 숫자대로 2D·3D가 그려져요. 틀린 칸은 바로 고치세요.</span></div>${segSections(item).map(sec => {
+      const list = item[sec.key] || [];
+      const sum = list.reduce((a, g) => a + (Number(g.w) || 0), 0);
+      const target = Number(sec.target) || 0;
+      const diff = sum - target;
+      const status = !list.length ? '<b class="seg-empty">칸 없음 (자동으로 그림)</b>' : (Math.abs(diff) <= 5 ? `<b class="seg-ok">합계 ${sum.toLocaleString()} ${diff ? '≈' : '='} ${target.toLocaleString()}</b>` : `<b class="seg-bad">합계 ${sum.toLocaleString()} / 길이 ${target.toLocaleString()} (${diff > 0 ? '+' : ''}${diff.toLocaleString()})</b>`);
+      return `<div class="seg-sec" data-sec="${sec.key}">
+        <div class="seg-sec-head">${sec.title} <span>${sec.dir}</span>${tag(item, sec.key)} ${status}</div>
+        ${list.map((g, i) => `<div class="seg-row" data-i="${i}">
+          <span class="seg-no">${i + 1}</span>
+          <select data-f="t" class="form-control">${options(sec.types, sec.types[g.t] ? g.t : Object.keys(sec.types)[0])}</select>
+          <input type="number" data-f="w" class="form-control" value="${esc(g.w)}" step="10" aria-label="폭">
+          ${g.t === 'cook' || g.t === 'micro' ? `<label class="seg-under"><input type="checkbox" data-f="under"${g.under === 'drawer' ? ' checked' : ''}>밑 서랍</label>` : '<span></span>'}
+          <button type="button" class="btn-outline btn-sm" data-a="up" title="앞으로">↑</button>
+          <button type="button" class="btn-outline btn-sm" data-a="down" title="뒤로">↓</button>
+          <button type="button" class="btn-outline btn-sm" data-a="del" title="삭제">✕</button>
+        </div>`).join('')}
+        <button type="button" class="btn-outline btn-sm seg-add" data-a="add">+ 칸 추가${list.length && target > sum ? ` (남은 ${(target - sum).toLocaleString()})` : ''}</button>
+      </div>`;
+    }).join('')}</div>`;
+  }
+  function bindSegTables(row, item, after) {
+    row.querySelectorAll('.seg-sec').forEach(secEl => {
+      const key = secEl.dataset.sec;
+      const isUpper = /pper/.test(key);
+      const touch = () => {
+        item.src = item.src || {};
+        item.src[key] = 'user';
+        after();
+      };
+      secEl.querySelectorAll('.seg-row').forEach(r => {
+        const i = Number(r.dataset.i);
+        const list = item[key];
+        r.querySelectorAll('[data-f]').forEach(el => {
+          el.onchange = () => {
+            const g = list[i];
+            if (el.dataset.f === 't') { g.t = el.value; if (g.t !== 'cook' && g.t !== 'micro') delete g.under; }
+            else if (el.dataset.f === 'w') g.w = Math.max(0, parseInt(el.value, 10) || 0);
+            else if (el.dataset.f === 'under') { if (el.checked) g.under = 'drawer'; else delete g.under; }
+            g.read = false;
+            touch();
+          };
+        });
+        r.querySelectorAll('[data-a]').forEach(b => {
+          b.onclick = () => {
+            const a = b.dataset.a;
+            if (a === 'del') list.splice(i, 1);
+            else if (a === 'up' && i > 0) [list[i - 1], list[i]] = [list[i], list[i - 1]];
+            else if (a === 'down' && i < list.length - 1) [list[i + 1], list[i]] = [list[i], list[i + 1]];
+            else return;
+            touch();
+          };
+        });
+      });
+      const add = secEl.querySelector('.seg-add');
+      if (add) add.onclick = () => {
+        const list = item[key] = item[key] || [];
+        const sec = segSections(item).find(x => x.key === key);
+        const sum = list.reduce((a, g) => a + (Number(g.w) || 0), 0);
+        const rest = Math.max(0, (Number(sec && sec.target) || 0) - sum);
+        list.push({ t: isUpper ? 'door' : 'door', w: rest > 0 ? rest : 600, read: false });
+        touch();
+      };
+    });
+  }
+
   const SRC_LABELS = { read: '사진', guess: 'AI 짐작', none: '기본값', user: '직접 입력' };
   const FIELD_LABELS = {
     w: '가로', d: '깊이', h: '높이', x: '방 안 위치(왼쪽에서)', y: '방 안 위치(위에서)', rot: '등 대는 벽',
@@ -1049,17 +1128,14 @@
           <label>형태<select data-k="layout" class="form-control">${options({ I: '일자', L: 'ㄱ자(왼쪽)', R: 'ㄱ자(오른쪽)', U: 'ㄷ자' }, item.layout || 'I')}</select></label>
           ${num('꺾인 길이', 'sideLength', item.sideLength || 0, item)}
           ${item.category === 'sink' ? `<label class="src-field${item.src && item.src.hasUpper ? ' src-' + item.src.hasUpper : ''}">상부장${tag(item, 'hasUpper')}<select data-k="hasUpper" class="form-control">${options({ 1: '있음', 0: '없음' }, item.hasUpper === false ? 0 : 1)}</select></label>${num('상부 높이', 'upperH', item.upperH || 700, item)}${num('상부 깊이', 'upperD', item.upperD || 350, item)}${num('벽면 높이', 'midH', item.midH || 650, item)}
-          ${num('개수대 중심', 'sinkPos', item.sinkPos, item)}${num('개수대 폭', 'sinkW', item.sinkW, item)}${num('가열대 중심', 'cookPos', item.cookPos, item)}${num('가열대 폭', 'cookW', item.cookW, item)}
-          <label class="src-field seg-field${item.src && item.src.segments ? ' src-' + item.src.segments : ''}">칸 나누기 (왼쪽부터, 예: 코너 600, 개수대 900, 서랍 500, 가스대 600, 마감 20)${tag(item, 'segments')}<input type="text" data-k="segments" class="form-control" value="${esc(segText(item.segments))}" placeholder="비우면 개수대·조리대·가스대 3칸으로 자동"></label>
-          <label class="src-field seg-field${item.src && item.src.upperSegments ? ' src-' + item.src.upperSegments : ''}">상부장 칸 나누기 (왼쪽부터, 예: 코너 600, 수납 900, 후드 600)${tag(item, 'upperSegments')}<input type="text" data-k="upperSegments" class="form-control" value="${esc(segText(item.upperSegments))}" placeholder="비우면 하부장 칸에 맞춰 그림"></label>
-          <label class="src-field seg-field${item.src && item.src.wingSegments ? ' src-' + item.src.wingSegments : ''}">꺾인 쪽 칸 나누기 (코너부터 끝까지, 예: 코너 1040, 수납 440, 가스대(밑 서랍) 600, 양념장 180, 마감 20)${tag(item, 'wingSegments')}<input type="text" data-k="wingSegments" class="form-control" value="${esc(segText(item.wingSegments))}" placeholder="ㄱ자일 때 꺾인 쪽 칸"></label>
-          <label class="src-field seg-field${item.src && item.src.wingUpperSegments ? ' src-' + item.src.wingUpperSegments : ''}">꺾인 쪽 상부장 칸 (코너부터, 예: 빈칸 1735, 마감 20, 후드 925, 마감 20, 빈칸 20)${tag(item, 'wingUpperSegments')}<input type="text" data-k="wingUpperSegments" class="form-control" value="${esc(segText(item.wingUpperSegments))}" placeholder="비우면 꺾인 쪽 상부장 없음"></label>
+          ${(item.segments || []).length ? '' : `${num('개수대 중심', 'sinkPos', item.sinkPos, item)}${num('개수대 폭', 'sinkW', item.sinkW, item)}${num('가열대 중심', 'cookPos', item.cookPos, item)}${num('가열대 폭', 'cookW', item.cookW, item)}`}
           ${num('몰딩 높이', 'moldH', item.moldH, item)}${num('뒷선반 깊이', 'backShelf', item.backShelf, item)}
           <label class="src-field${item.src && item.src.hoodType ? ' src-' + item.src.hoodType : ''}">후드${tag(item, 'hoodType')}<select data-k="hoodType" class="form-control">${options({ '': '모름', hidden: '상부장 안 (히든)', chimney: '침니 (벽걸이)' }, item.hoodType || '')}</select></label>
           <label class="src-field${item.src && item.src.cooktopType ? ' src-' + item.src.cooktopType : ''}">가열대 종류${tag(item, 'cooktopType')}<select data-k="cooktopType" class="form-control">${options({ '': '모름', gas: '가스레인지', induction: '인덕션' }, item.cooktopType || '')}</select></label>` : ''}
           ${num('왼쪽에서', 'x', item.x, item)}${num('위에서', 'y', item.y, item)}
           <label class="src-field${item.src && item.src.rot ? ' src-' + item.src.rot : ''}">벽면${tag(item, 'rot')}<select data-k="rot" class="form-control">${options({ 0: '위쪽 벽', 90: '왼쪽 벽', 180: '아래쪽 벽', 270: '오른쪽 벽' }, item.rot || 0)}</select></label>
         </div>
+        ${item.category === 'sink' ? segTables(item, options, tag) : ''}
         <input type="text" data-k="notes" class="form-control" value="${esc(item.notes)}" placeholder="메모" aria-label="메모">
         ${item.uncertain ? '<button type="button" class="btn-outline btn-sm btn-checked">치수 확인 완료</button>' : ''}`;
       row.querySelectorAll('[data-k]').forEach(el => {
@@ -1082,6 +1158,11 @@
           renderOverlayPins();
           drawPlans();
         };
+      });
+      bindSegTables(row, item, () => {
+        renderItemsTable();
+        renderOverlayPins();
+        drawPlans();
       });
       row.querySelector('.btn-del-row').onclick = () => {
         currentSketch.items.splice(idx, 1);
@@ -1740,6 +1821,20 @@
       .sketch-item-grid { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:6px; }
       .sketch-item-grid label { font-size:11px; color:var(--text-secondary); min-width:0; }
       .sketch-item-grid .seg-field { grid-column:1 / -1; }
+      .seg-tables { border:1px solid #CBD5E1; border-radius:8px; padding:8px; background:#F8FAFC; display:flex; flex-direction:column; gap:8px; }
+      .seg-tables-title { font-weight:800; font-size:13px; }
+      .seg-tables-title span { font-weight:500; font-size:11px; color:var(--text-secondary); margin-left:6px; }
+      .seg-sec { background:#FFFFFF; border:1px solid var(--border); border-radius:6px; padding:6px; display:flex; flex-direction:column; gap:4px; }
+      .seg-sec-head { font-size:12px; font-weight:700; display:flex; flex-wrap:wrap; align-items:center; gap:4px; }
+      .seg-sec-head > span { font-weight:500; font-size:11px; color:var(--text-secondary); }
+      .seg-sec-head b { font-size:11px; margin-left:auto; }
+      .seg-ok { color:#166534; } .seg-bad { color:#B91C1C; } .seg-empty { color:#92400E; }
+      .seg-row { display:grid; grid-template-columns:18px minmax(80px,1.3fr) minmax(60px,1fr) 64px 28px 28px 28px; gap:4px; align-items:center; }
+      .seg-row .btn-sm { padding:4px 0; min-width:0; }
+      .seg-no { font-size:11px; color:var(--text-secondary); text-align:right; }
+      .seg-under { font-size:11px; display:flex; align-items:center; gap:2px; white-space:nowrap; }
+      .seg-under input { width:auto; }
+      .seg-add { align-self:flex-start; }
       .sketch-item-row .form-control { width:100%; min-width:0; font-size:12px; padding:6px; box-sizing:border-box; }
       .sketch-empty { text-align:center; padding:24px; color:var(--text-tertiary); }
       .src-tag { display:inline-block; margin-left:4px; padding:0 5px; border-radius:4px; font-size:10px; font-weight:700; line-height:16px; vertical-align:middle; }
