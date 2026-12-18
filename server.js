@@ -1963,7 +1963,7 @@ app.delete('/api/ledger', (req, res) => {
 // 무료 사용 시간은 한 달 750시간을 다른 무료 서버와 나눠 쓴다. 24시간 켜두면 이 서버만 약 744시간.
 function startKeepAwake() {
   const base = process.env.RENDER_EXTERNAL_URL;
-  if (!base || isOldServer) return;
+  if (!base) return;
   const ping = () => {
     fetch(base.replace(/\/$/, '') + '/healthz')
       .then(r => console.log('[keep-awake]', r.status))
