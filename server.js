@@ -1959,14 +1959,12 @@ app.delete('/api/ledger', (req, res) => {
 });
 
 // Render 무료 서버는 15분 동안 접속이 없으면 잠들어서, 다음 접속 때 'Render 로딩 화면'이 뜬다.
-// 한국 시간 오전 7시 ~ 밤 10시에만 10분마다 스스로 접속해서 깨워 둔다.
-// (무료 사용 시간은 한 달 750시간을 다른 무료 서버와 나눠 쓰므로 24시간 내내 깨우지 않는다)
+// 24시간 10분마다 스스로 접속해서 깨워 둔다. (잠들어 버린 경우는 GitHub Actions keep-awake가 깨움)
+// 무료 사용 시간은 한 달 750시간을 다른 무료 서버와 나눠 쓴다. 24시간 켜두면 이 서버만 약 744시간.
 function startKeepAwake() {
   const base = process.env.RENDER_EXTERNAL_URL;
   if (!base || isOldServer) return;
   const ping = () => {
-    const hour = (new Date().getUTCHours() + 9) % 24;
-    if (hour < 7 || hour >= 22) return;
     fetch(base.replace(/\/$/, '') + '/healthz')
       .then(r => console.log('[keep-awake]', r.status))
       .catch(err => console.log('[keep-awake] 실패', err.message));
