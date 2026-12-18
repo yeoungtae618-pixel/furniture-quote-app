@@ -1535,6 +1535,105 @@ app.post('/api/sketch/normalize', (req, res) => {
   }
 });
 
+// ---------- 숨고 캡처 → F(제작사)로 넘기기 ----------
+const HANDOFF_FILE = path.join(DATA_DIR, 'handoffs.json');
+const HANDOFF_PROMPT = `아래 이미지들은 인테리어 가구(싱크대·붙박이장 등) 고객과 나눈 채팅 화면 캡처입니다.
+고객이 원하는 것(요구사항)만 한국어로 짧게 3~8줄로 정리하세요.
+규칙:
+- 이미지에 실제로 적힌 내용만 쓰세요. 추측하거나 지어내지 마세요.
+- 확실하지 않으면 그 줄은 쓰지 마세요.
+- 치수 숫자, 고객 이름, 전화번호, 주소는 쓰지 마세요(사용자가 직접 입력합니다).
+- 각 줄은 "- "로 시작하는 한 문장.
+JSON으로만 답하세요: {"lines": ["- ...", "- ..."]}`;
+
+app.post('/api/handoff/summarize', async (req, res) => {
+  try {
+    const images = (Array.isArray(req.body.images) ? req.body.images : []).slice(0, 8);
+    if (!images.length) return res.status(400).json({ success: false, message: '이미지가 없습니다.' });
+    const cfg = getAiVisionConfig();
+    if (!cfg.hasKey) return res.status(400).json({ success: false, needApiKey: true, message: 'AI 키가 없어 요약할 수 없습니다. 요구사항을 직접 적어주세요.' });
+    const parts = images.map(u => {
+      const m = String(u).match(/^data:(image\/[a-zA-Z0-9+.-]+);base64,(.+)$/);
+      return m ? { mime: m[1], data: m[2] } : null;
+    }).filter(Boolean);
+    if (!parts.length) return res.status(400).json({ success: false, message: '이미지 형식이 맞지 않습니다.' });
+    let raw = '';
+    if (cfg.provider === 'openai') {
+      const r = await fetch('https://api.openai.com/v1/chat/completions', {
+        method: 'POST',
+        signal: AbortSignal.timeout(90000),
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cfg.apiKey}` },
+        body: JSON.stringify({
+          model: 'gpt-4o', response_format: { type: 'json_object' }, temperature: 0.1, max_tokens: 1200,
+          messages: [{ role: 'user', content: [{ type: 'text', text: HANDOFF_PROMPT }, ...parts.map(p => ({ type: 'image_url', image_url: { url: `data:${p.mime};base64,${p.data}` } }))] }]
+        })
+      });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error?.message || 'OpenAI 오류');
+      raw = j.choices?.[0]?.message?.content || '';
+    } else {
+      let lastErr = null;
+      for (const model of ['gemini-3.8-flash', 'gemini-3.5-flash', 'gemini-3.5-flash-lite']) {
+        try {
+          const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(cfg.apiKey)}`, {
+            method: 'POST',
+            signal: AbortSignal.timeout(60000),
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              contents: [{ parts: [{ text: HANDOFF_PROMPT }, ...parts.map(p => ({ inline_data: { mime_type: p.mime, data: p.data } }))] }],
+              generationConfig: { temperature: 0.1, responseMimeType: 'application/json' }
+            })
+          });
+          const j = await r.json();
+          if (!r.ok) throw new Error(j.error?.message || `Gemini 오류 (${r.status})`);
+          raw = (j.candidates?.[0]?.content?.parts || []).filter(p => p.text && !p.thought).map(p => p.text).join('').trim();
+          if (raw) break;
+        } catch (e) { lastErr = e; if (isLocationError(e.message)) break; }
+      }
+      if (!raw) throw lastErr || new Error('AI 응답 없음');
+    }
+    let lines = [];
+    try { lines = (extractJson(raw).lines || []).map(String); } catch (e) { lines = []; }
+    lines = lines.map(l => l.trim()).filter(Boolean).map(l => (l.startsWith('-') ? l : '- ' + l)).slice(0, 10);
+    res.json({ success: true, text: lines.join('\n') });
+  } catch (err) {
+    console.error('handoff summarize error:', err.message);
+    res.status(500).json({ success: false, message: 'AI 요약 실패: ' + err.message.slice(0, 120) + ' — 요구사항을 직접 적어주세요.' });
+  }
+});
+
+app.get('/api/handoffs', (req, res) => {
+  const list = readJson(HANDOFF_FILE, []);
+  res.json({ success: true, handoffs: list.map(h => ({ ...h, images: undefined, imageCount: (h.images || []).length })) });
+});
+app.get('/api/handoffs/:id', (req, res) => {
+  const h = readJson(HANDOFF_FILE, []).find(x => x.id === req.params.id);
+  if (!h) return res.status(404).json({ success: false, message: '없음' });
+  res.json({ success: true, handoff: h });
+});
+app.post('/api/handoffs', (req, res) => {
+  const b = req.body || {};
+  const customer = String(b.customer || '').trim().slice(0, 60);
+  if (!customer) return res.status(400).json({ success: false, message: '고객명을 적어주세요.' });
+  const images = (Array.isArray(b.images) ? b.images : []).filter(u => /^data:image\//.test(String(u))).slice(0, 8);
+  const h = {
+    id: 'h' + Date.now().toString(36) + crypto.randomBytes(3).toString('hex'),
+    at: new Date().toISOString(),
+    customer,
+    dims: String(b.dims || '').slice(0, 2000),
+    request: String(b.request || '').slice(0, 4000),
+    images
+  };
+  const list = readJson(HANDOFF_FILE, []);
+  list.unshift(h);
+  writeJson(HANDOFF_FILE, list.slice(0, 200));
+  res.json({ success: true, id: h.id });
+});
+app.delete('/api/handoffs/:id', (req, res) => {
+  writeJson(HANDOFF_FILE, readJson(HANDOFF_FILE, []).filter(x => x.id !== req.params.id));
+  res.json({ success: true });
+});
+
 app.post('/api/sketch/analyze', async (req, res) => {
   try {
     const startedAt = Date.now();

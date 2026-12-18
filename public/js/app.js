@@ -793,7 +793,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   let currentView = 'orders';
   let linkedQuote = null;
   const FLOW_VIEWS = ['flow-measure', 'flow-requote', 'flow-make', 'flow-install', 'flow-after', 'flow-contract', 'flow-review'];
-  const navViews = ['studio', 'sketch', 'formula', 'cost', 'field', 'orders', 'schedule', 'company', 'settings', 'doors', ...FLOW_VIEWS];
+  const navViews = ['studio', 'sketch', 'formula', 'cost', 'field', 'orders', 'handoff', 'schedule', 'company', 'settings', 'doors', ...FLOW_VIEWS];
   const ROLE = (document.querySelector('meta[name="wp-role"]') || {}).content || 'admin';
   const ICONS = {
     users: '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
@@ -809,7 +809,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   };
   const ROLE_NAV = {
     w: [
-      { key: 'w-cx', label: '고객응대', icon: 'users', views: ['orders'] },
+      { key: 'w-cx', label: '고객응대', icon: 'users', views: ['orders', 'handoff'] },
       { key: 'w-rough', label: '가견적', icon: 'calc', views: ['formula', 'studio', 'sketch'] },
       { key: 'w-contract', label: '계약', icon: 'doc', views: ['flow-contract'] },
       { key: 'w-sched', label: '일정조율', icon: 'cal', views: ['schedule'] },
@@ -828,7 +828,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   let side = ROLE === 'admin' ? (localStorage.getItem(SIDE_KEY) === 'f' ? 'f' : 'w') : ROLE;
   const navGroupList = () => [...ROLE_NAV[side], ...(ROLE === 'admin' ? [SETTINGS_GROUP] : [])];
   const subTabLabels = {
-    orders: '고객 목록', schedule: '시공 일정', sketch: '사진 판독', formula: '산출표', cost: '원가', studio: '도면',
+    orders: '고객 목록', handoff: '캡처 넘기기', schedule: '시공 일정', sketch: '사진 판독', formula: '산출표', cost: '원가', studio: '도면',
     field: '현장 실측', company: '사업자 정보', settings: '자재 단가', doors: '도어',
     'flow-measure': '발주 받은 건', 'flow-requote': '확정서 보내기', 'flow-make': '제작', 'flow-install': '시공',
     'flow-after': '사후관리', 'flow-contract': '계약', 'flow-review': '리뷰'
@@ -931,6 +931,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (viewName === 'cost' && typeof initCostView === 'function') initCostView();
     if (viewName === 'field') syncFieldFormFromState();
     if (viewName === 'orders') loadOrdersTable();
+    if (viewName === 'handoff' && window.WHandoff) window.WHandoff.render();
     if (viewName === 'schedule' && window.CustomerHub) window.CustomerHub.renderCalendar();
     if (viewName === 'studio') requestAnimationFrame(() => { if (engine) engine.resize(); });
     if (viewName === 'company') populateCompanyForm();
