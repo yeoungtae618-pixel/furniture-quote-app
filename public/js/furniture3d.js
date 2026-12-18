@@ -4024,16 +4024,46 @@ class Furniture3DEngine {
     return this.spec.showCallouts;
   }
 
-  captureImage(resolutionMultiplier = 2) {
+  captureImage(resolutionMultiplier = 2, withDims = false) {
     const origRatio = this.renderer.getPixelRatio();
     const prevDim = this.spec.showDimensions;
     const prevCallouts = this.spec.showCallouts;
-    this.dimensionLines.forEach(l => l.visible = false);
+    const stamp = withDims && prevDim && !this.isFullHouseMode;
+    this.dimensionLines.forEach(l => l.visible = stamp);
     if (this.overlay) this.overlay.style.display = 'none';
 
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio * resolutionMultiplier, 3));
     this.renderer.render(this.scene, this.camera);
-    const dataUrl = this.renderer.domElement.toDataURL('image/jpeg', 0.94);
+    let dataUrl;
+    if (stamp) {
+      // 치수 배지를 이미지 위에 직접 그려 넣음
+      const src = this.renderer.domElement;
+      const c = document.createElement('canvas');
+      c.width = src.width; c.height = src.height;
+      const ctx = c.getContext('2d');
+      ctx.drawImage(src, 0, 0);
+      const k = c.width / (this.container.clientWidth || c.width);
+      ctx.font = `700 ${Math.round(12 * k)}px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif`;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      Object.values(this.dimBadges).forEach(b => {
+        if (!b || b.style.display === 'none' || !b.innerText.trim()) return;
+        const x = parseFloat(b.style.left) * k, y = parseFloat(b.style.top) * k;
+        if (!isFinite(x) || !isFinite(y)) return;
+        const t = b.innerText.trim();
+        const w = ctx.measureText(t).width + 16 * k, h = 22 * k;
+        let bx = Math.min(Math.max(x - w / 2, 2), c.width - w - 2);
+        let by = Math.min(Math.max(y - h / 2, 2), c.height - h - 2);
+        ctx.fillStyle = 'rgba(255,255,255,0.96)'; ctx.strokeStyle = '#3d312a'; ctx.lineWidth = 1.2 * k;
+        ctx.beginPath();
+        if (ctx.roundRect) ctx.roundRect(bx, by, w, h, 4 * k); else ctx.rect(bx, by, w, h);
+        ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#2b2118';
+        ctx.fillText(t, bx + w / 2, by + h / 2 + 0.5 * k);
+      });
+      dataUrl = c.toDataURL('image/jpeg', 0.94);
+    } else {
+      dataUrl = this.renderer.domElement.toDataURL('image/jpeg', 0.94);
+    }
 
     this.renderer.setPixelRatio(origRatio);
     this.dimensionLines.forEach(l => l.visible = prevDim);

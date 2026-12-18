@@ -109,13 +109,13 @@
   }
 
   function fileName(data, ext) {
-    const who = ((data.customer && data.customer.name) || '고객').replace(/[\\/:*?"<>|\s]+/g, '');
-    return `가견적_${who}_${(data.date || '').replace(/[^0-9]/g, '')}.${ext}`;
+    return window.WPSaveImage ? WPSaveImage.randomName(ext) : `${Date.now().toString(36)}.${ext}`;
   }
 
   function savePng(data) {
     const c = drawCanvas(data);
     c.toBlob(blob => {
+      if (window.WPSaveImage) { WPSaveImage.save(blob, 'png'); return; }
       const url = URL.createObjectURL(blob);
       download(url, fileName(data, 'png'));
       setTimeout(() => URL.revokeObjectURL(url), 5000);

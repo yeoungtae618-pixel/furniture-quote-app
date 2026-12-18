@@ -1281,10 +1281,7 @@ class KitchenPlan2DEngine {
       ctx.fillRect(0, 0, canvas.width, canvas.height);
       let y = 0;
       list.forEach(x => { ctx.drawImage(x.img, 0, y, x.w, x.h); y += x.h; });
-      const a = document.createElement('a');
-      a.href = canvas.toDataURL('image/png');
-      a.download = `싱크대-평면입면도-${this.spec.totalWidth}mm-${Date.now()}.png`;
-      a.click();
+      WPSaveImage.save(canvas.toDataURL('image/png'), 'png');
     });
   }
 }
