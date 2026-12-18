@@ -242,6 +242,16 @@ class Furniture3DEngine {
       this.controls.maxAzimuthAngle = 1.14;
       camDest = new THREE.Vector3(Math.max(1.3, totalW * 0.48), 1.82, Math.max(3.25, totalW * 1.18));
     }
+    // 붙박이장·신발장 등 천장까지 높은 품목은 전체가 보이도록 뒤로 물러남
+    const cat = this.spec.category || 'sink';
+    if (cat !== 'sink' && this._bbox && !this._bbox.isEmpty()) {
+      const bb = this._bbox;
+      const bw = bb.max.x - bb.min.x, bh = bb.max.y - bb.min.y;
+      const span = Math.max(bw * 0.9, bh * 1.35, 1.5);
+      targetPos.set((bb.min.x + bb.max.x) / 2, bb.min.y + bh * 0.5, (bb.min.z + bb.max.z) / 2);
+      camDest = new THREE.Vector3(targetPos.x + span * 0.25, targetPos.y + bh * 0.15, bb.max.z + span * 1.7);
+      this.controls.maxDistance = Math.max(6.0, span * 2.5);
+    }
 
     if (snapImmediate) {
       this.controls.target.copy(targetPos);
@@ -1220,6 +1230,9 @@ class Furniture3DEngine {
     this.addCadEdgesRecursively(this.kitchenGroup);
     // 씽크대 외 품목 치수 배지 위치용 외곽 박스
     this._bbox = new THREE.Box3().setFromObject(this.kitchenGroup);
+    const camKey = (this.spec.category || 'sink') + ':' + this.spec.totalWidth + ':' + this.spec.ceilingHeight;
+    if (this._camKey !== undefined && this._camKey !== camKey && this.controls) this.applyCameraConstraints(false);
+    this._camKey = camKey;
   }
 
   buildKitchen() {
@@ -3754,7 +3767,7 @@ class Furniture3DEngine {
       const cx = (bb.min.x + bb.max.x) / 2;
       const pts = {
         totalW: new THREE.Vector3(cx, bb.max.y + 0.16, bb.max.z),
-        totalH: new THREE.Vector3(bb.max.x + 0.3, (bb.min.y + bb.max.y) / 2, bb.max.z),
+        totalH: new THREE.Vector3(bb.max.x + 0.05, (bb.min.y + bb.max.y) / 2, bb.max.z),
         depth: new THREE.Vector3(bb.max.x + 0.2, 0.04, (bb.min.z + bb.max.z) / 2)
       };
       const cw = this.container.clientWidth, ch = this.container.clientHeight;
