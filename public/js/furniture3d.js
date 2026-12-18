@@ -1218,6 +1218,8 @@ class Furniture3DEngine {
 
     // CAD 윤곽선 생성
     this.addCadEdgesRecursively(this.kitchenGroup);
+    // 씽크대 외 품목 치수 배지 위치용 외곽 박스
+    this._bbox = new THREE.Box3().setFromObject(this.kitchenGroup);
   }
 
   buildKitchen() {
@@ -3729,6 +3731,43 @@ class Furniture3DEngine {
       Object.values(this.calloutBadges).forEach(b => b.style.display = 'none');
     }
     if (!this.spec.showDimensions && !this.spec.showCallouts) return;
+
+    // 씽크대가 아닌 품목: 씽크대 전용 치수(개수대·조리대·하부H 등)와 부품 명칭은 숨기고 W·H·D만 표시
+    const cat = this.spec.category || 'sink';
+    if (cat !== 'sink') {
+      Object.values(this.calloutBadges).forEach(b => { if (b) b.style.display = 'none'; });
+      const bb = this._bbox;
+      Object.entries(this.dimBadges).forEach(([k, b]) => { if (b && !['totalW', 'totalH', 'depth'].includes(k)) b.style.display = 'none'; });
+      if (!this.spec.showDimensions || !bb || bb.isEmpty()) {
+        ['totalW', 'totalH', 'depth'].forEach(k => { if (this.dimBadges[k]) this.dimBadges[k].style.display = 'none'; });
+        return;
+      }
+      const mm = v => Math.round(v * 100) * 10;
+      const isWardrobe = cat === 'wardrobe';
+      const Wmm = Number(this.spec.totalWidth) || mm(bb.max.x - bb.min.x);
+      const Hmm = (isWardrobe || cat === 'shoe_cabinet') && this.spec.ceilingHeight ? Number(this.spec.ceilingHeight) : mm(bb.max.y - bb.min.y);
+      const Dmm = isWardrobe ? Math.round(this.fitDepth(0.65) * 1000) : mm(bb.max.z - bb.min.z);
+      const name = isWardrobe ? '붙박이장 ' : '';
+      this.dimBadges.totalW.innerText = `${name}W: ${Wmm.toLocaleString()}mm`;
+      this.dimBadges.totalH.innerText = `높이 H: ${Hmm.toLocaleString()}mm`;
+      this.dimBadges.depth.innerText = `깊이 D: ${Dmm.toLocaleString()}mm`;
+      const cx = (bb.min.x + bb.max.x) / 2;
+      const pts = {
+        totalW: new THREE.Vector3(cx, bb.max.y + 0.16, bb.max.z),
+        totalH: new THREE.Vector3(bb.max.x + 0.3, (bb.min.y + bb.max.y) / 2, bb.max.z),
+        depth: new THREE.Vector3(bb.max.x + 0.2, 0.04, (bb.min.z + bb.max.z) / 2)
+      };
+      const cw = this.container.clientWidth, ch = this.container.clientHeight;
+      for (const [k, pt] of Object.entries(pts)) {
+        const b = this.dimBadges[k]; if (!b) continue;
+        const pos = pt.clone().project(this.camera);
+        if (pos.z > 1.0) { b.style.display = 'none'; continue; }
+        b.style.display = 'block';
+        b.style.left = `${(pos.x * 0.5 + 0.5) * cw}px`;
+        b.style.top = `${(-(pos.y * 0.5) + 0.5) * ch}px`;
+      }
+      return;
+    }
 
     const totalW = this.spec.totalWidth / 1000;
     const lowerH = this.spec.lowerHeight / 1000;
