@@ -1479,12 +1479,10 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   document.getElementById('btn-capture-3d').addEventListener('click', () => {
     if (!engine) return;
-    const url = engine.captureImage(2);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `싱크대-3D도면-${Date.now()}.jpg`;
-    a.click();
-    showToast('고화질 3D 도면 이미지가 저장되었습니다.');
+    const url = engine.captureImage(2, true);
+    WPSaveImage.save(url, 'jpg').then(r => {
+      if (r === 'download') showToast('이미지가 저장되었습니다.');
+    });
   });
 
   // -------------------------------------------------------------
