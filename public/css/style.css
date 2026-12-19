@@ -2459,3 +2459,11 @@ input[type="range"].styled-range {
 .dc-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; font-size: 13px; }
 .dc-check { display: inline-flex; align-items: center; gap: 6px; color: var(--text-secondary); cursor: pointer; }
 .dc-val { color: #B91C1C; font-size: 15px; }
+
+/* 새로고침 버튼 */
+.refresh-btn { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border: 1px solid var(--border); border-radius: 17px; background: var(--bg-surface); color: var(--text-primary); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.refresh-btn:hover { background: var(--bg-subtle); }
+.refresh-btn.spin svg { animation: refresh-spin .8s linear infinite; }
+@keyframes refresh-spin { to { transform: rotate(360deg); } }
+.refresh-m { height: 30px; padding: 0 8px; margin-left: 4px; }
+.refresh-m span { display: none; }
