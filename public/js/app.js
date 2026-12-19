@@ -1028,24 +1028,60 @@ document.addEventListener('DOMContentLoaded', async () => {
     },
     // 산출표 치수(모양·가로·날개·도어) → 설계 화면 2D·3D 도면
     drawFromDims(d) {
-      const sinkIdx = (state.items || []).findIndex(it => (it.category || (it.spec && it.spec.category) || 'sink') === 'sink');
-      if (sinkIdx >= 0 && sinkIdx !== state.activeItemIndex) switchActiveItem(sinkIdx);
-      state.spec.category = 'sink';
-      state.spec.layoutType = d.shape === 'U' ? 'u_shape' : (d.shape === 'L' ? 'l_left' : 'straight');
-      if (d.wing) state.spec.sideLength = Math.max(1000, Number(d.wing) || 1800);
-      state.spec.hasUpperCabinets = !!d.hasUpper;
-      state.spec.hoodType = d.hiddenHood ? 'hidden' : 'chimney';
-      state.spec.demolition = !!d.demolition;
-      if (d.door) {
-        state.selectedDoor = doorCatalog.find(x => x.id === d.door.id) || d.door;
-        state.spec.doorColor = state.selectedDoor.colorHex;
-        state.spec.doorStyle = state.selectedDoor.style === 'shaker' ? 'shaker' : 'flat';
-        state.spec.selectedDoorName = state.selectedDoor.name;
-        updateSelectedDoorCard();
+      // 가견적 치수 → 품목별 도면 (씽크대·붙박이장·신발장 중 치수가 있는 것만)
+      const ensure = cat => {
+        const idx = (state.items || []).findIndex(it => (it.category || (it.spec && it.spec.category) || 'sink') === cat);
+        if (idx < 0) addNewOrderItem(cat);
+        else if (idx !== state.activeItemIndex) switchActiveItem(idx);
+        return state.activeItemIndex;
+      };
+      const made = [];
+      let showIdx = -1;
+      if (d.width > 0) {
+        const i = ensure('sink');
+        state.spec.category = 'sink';
+        state.spec.layoutType = d.shape === 'U' ? 'u_shape' : (d.shape === 'L' ? 'l_left' : 'straight');
+        if (d.wing) state.spec.sideLength = Math.max(1000, Number(d.wing) || 1800);
+        state.spec.hasUpperCabinets = !!d.hasUpper;
+        state.spec.hoodType = d.hiddenHood ? 'hidden' : 'chimney';
+        state.spec.demolition = !!d.demolition;
+        if (d.door) {
+          state.selectedDoor = doorCatalog.find(x => x.id === d.door.id) || d.door;
+          state.spec.doorColor = state.selectedDoor.colorHex;
+          state.spec.doorStyle = state.selectedDoor.style === 'shaker' ? 'shaker' : 'flat';
+          state.spec.selectedDoorName = state.selectedDoor.name;
+          updateSelectedDoorCard();
+        }
+        syncWidths(Math.max(600, Number(d.width) || 2700));
+        syncFormInputsFromSpec();
+        syncFieldFormFromState();
+        made.push('씽크대'); showIdx = i;
       }
-      syncWidths(Math.max(600, Number(d.width) || 2700));
-      syncFormInputsFromSpec();
-      syncFieldFormFromState();
+      const simple = (cat, w, label, extra) => {
+        const i = ensure(cat);
+        state.spec.category = cat;
+        state.spec.layoutType = 'straight';
+        state.spec.totalWidth = Math.max(300, Number(w));
+        if (extra) extra(state.spec);
+        state.items[i].spec = JSON.parse(JSON.stringify(state.spec));
+        syncFormInputsFromSpec();
+        syncVisualEngines();
+        calculateQuote();
+        made.push(label);
+        return i;
+      };
+      let wIdx = -1, sIdx = -1;
+      if (d.closetW > 0) wIdx = simple('wardrobe', d.closetW, '붙박이장', sp => {
+        sp.wardrobeDoorType = d.closetSliding ? 'sliding' : 'swing';
+        sp.ceilingHeight = sp.ceilingHeight || 2350;
+        sp.hasUpperCabinets = false;
+      });
+      if (d.shoeW > 0) sIdx = simple('shoe_cabinet', d.shoeW, '신발장', sp => { sp.ceilingHeight = sp.ceilingHeight || 2300; sp.hasUpperCabinets = false; });
+      if (!made.length) { showToast('치수를 먼저 넣어주세요.'); return; }
+      // 붙박이장·신발장만 넣었으면 그걸, 같이 넣었으면 씽크대를 먼저 보여줌
+      const target = showIdx >= 0 ? showIdx : (wIdx >= 0 ? wIdx : sIdx);
+      if (target !== state.activeItemIndex) switchActiveItem(target);
+      if (made.length > 1) showToast(`${made.join('·')} 도면을 만들었어요. 위 품목에서 골라 보세요.`);
       switchView('studio');
       requestAnimationFrame(() => { if (engine) engine.resize(); if (plan2dEngine) plan2dEngine.render(); });
     },

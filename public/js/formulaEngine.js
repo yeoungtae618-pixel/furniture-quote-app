@@ -1139,12 +1139,15 @@ function initFormulaEngine() {
 /* 산출표 치수(모양·가로·날개) → 2D·3D 도면 자동 생성 */
 function drawFromFormula() {
   const st = currentFormulaState;
-  if (!st.sinkMainW) {
-    if (typeof showToast === 'function') showToast('씽크대 가로를 먼저 넣어주세요.');
+  if (!st.sinkMainW && !(st.closetW > 0) && !(st.shoeW > 0)) {
+    if (typeof showToast === 'function') showToast('씽크대·붙박이장·신발장 중 하나의 가로를 먼저 넣어주세요.');
     return;
   }
   const door = fxDoors.find(d => d.id === st.doorId);
   window.woodpeckerApp.drawFromDims({
+    closetW: st.closetW || 0,
+    closetSliding: !!st.closetIsSliding,
+    shoeW: st.shoeW || 0,
     shape: st.sinkShape,
     width: st.sinkMainW,
     wing: st.sinkShape === 'I' ? 0 : (st.sinkShape === 'U' ? Math.max(st.sinkSubW || 0, st.sinkSub2W || 0) : (st.sinkSubW || 0)),
