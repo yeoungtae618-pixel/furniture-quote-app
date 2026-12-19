@@ -2454,3 +2454,8 @@ input[type="range"].styled-range {
 .cx-row-wrap .cx-row { flex: 1; min-width: 0; }
 .cx-row-del { flex: none; width: 52px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-surface); color: #B91C1C; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
 .cx-row-del:hover { background: #FEF2F2; border-color: #FCA5A5; }
+
+/* 20% 할인가 보기 */
+.dc-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; font-size: 13px; }
+.dc-check { display: inline-flex; align-items: center; gap: 6px; color: var(--text-secondary); cursor: pointer; }
+.dc-val { color: #B91C1C; font-size: 15px; }
