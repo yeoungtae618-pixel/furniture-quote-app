@@ -247,10 +247,13 @@ class Furniture3DEngine {
     if (cat !== 'sink' && this._bbox && !this._bbox.isEmpty()) {
       const bb = this._bbox;
       const bw = bb.max.x - bb.min.x, bh = bb.max.y - bb.min.y;
-      const span = Math.max(bw * 0.9, bh * 1.35, 1.5);
+      // 화면 비율(폰 세로 화면 포함)에 맞춰 가로·세로가 모두 들어오는 거리
+      const vf = (this.camera.fov || 45) * Math.PI / 180;
+      const hf = 2 * Math.atan(Math.tan(vf / 2) * (this.camera.aspect || 1.3));
+      const dist = Math.max((bh * 0.62) / Math.tan(vf / 2), (bw * 0.62) / Math.tan(hf / 2), 2.0);
       targetPos.set((bb.min.x + bb.max.x) / 2, bb.min.y + bh * 0.5, (bb.min.z + bb.max.z) / 2);
-      camDest = new THREE.Vector3(targetPos.x + span * 0.25, targetPos.y + bh * 0.15, bb.max.z + span * 1.7);
-      this.controls.maxDistance = Math.max(6.0, span * 2.5);
+      camDest = new THREE.Vector3(targetPos.x + dist * 0.15, targetPos.y + bh * 0.12, bb.max.z + dist);
+      this.controls.maxDistance = Math.max(6.0, dist * 1.6);
     }
 
     if (snapImmediate) {
