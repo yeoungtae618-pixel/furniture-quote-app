@@ -131,8 +131,30 @@
         return String(b.stageAt || b.updatedAt || b.createdAt).localeCompare(String(a.stageAt || a.updatedAt || a.createdAt));
       });
     const list = document.getElementById('cx-list');
-    list.innerHTML = shown.length ? shown.map(rowHtml).join('') : '<div class="cx-empty">해당하는 고객이 없습니다.</div>';
+    list.innerHTML = shown.length ? shown.map(q => `<div class="cx-row-wrap">${rowHtml(q)}<button type="button" class="cx-row-del" data-del="${esc(q.id)}" aria-label="${esc(q.customer.name)} 삭제">삭제</button></div>`).join('') : '<div class="cx-empty">해당하는 고객이 없습니다.</div>';
     list.querySelectorAll('.cx-row').forEach(r => { r.onclick = () => open(r.dataset.id); });
+    list.querySelectorAll('[data-del]').forEach(b => {
+      b.onclick = async () => {
+        const q = customers.find(x => x.id === b.dataset.del);
+        if (q && await deleteCustomer(q)) load();
+      };
+    });
+  }
+
+  // 고객 삭제: 진행 정도에 따라 경고를 붙여 확인받고 지운다
+  async function deleteCustomer(q) {
+    const warn = [];
+    if (q.signature || q.signedAt) warn.push('계약서 서명이 된 고객입니다.');
+    if (q.po) warn.push('FIANCE 가구에 발주가 들어간 고객입니다.');
+    if (q.paidAt || q.depositPaidAt) warn.push('계약금 입금 기록이 있습니다.');
+    const msg = `${q.customer.name} 고객을 삭제할까요?\n\n${warn.length ? '⚠ ' + warn.join('\n⚠ ') + '\n\n' : ''}견적·계약서·사진·진행 기록이 함께 지워지고 되돌릴 수 없습니다.`;
+    if (!confirm(msg)) return false;
+    if (warn.length && !confirm('정말 삭제할까요? 한 번 더 확인합니다.')) return false;
+    try {
+      await api('/api/quotes/' + q.id, 'DELETE');
+      if (window.state && window.state.editingQuoteId === q.id && window.woodpeckerApp) window.woodpeckerApp.unlink();
+      return true;
+    } catch (err) { alert(err.message); return false; }
   }
 
   // ---------------------------------------------------------------
@@ -376,13 +398,9 @@
       }),
       resume: () => patch({ stage: lastFlowStage(q), stageNote: '다시 진행' }),
       delete: async () => {
-        if (!confirm(`${q.customer.name} 고객을 삭제할까요? 되돌릴 수 없습니다.`)) return;
-        try {
-          await api('/api/quotes/' + q.id, 'DELETE');
-          if (window.state.editingQuoteId === q.id) window.woodpeckerApp.unlink();
-          close();
-          load();
-        } catch (err) { alert(err.message); }
+        if (!(await deleteCustomer(q))) return;
+        close();
+        load();
       }
     };
     box.querySelectorAll('[data-act]').forEach(btn => {
