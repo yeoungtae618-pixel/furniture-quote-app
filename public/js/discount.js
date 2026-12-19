@@ -27,7 +27,7 @@
     const row = document.createElement('div');
     row.className = 'dc-row';
     row.dataset.for = id;
-    row.innerHTML = '<label class="dc-check"><input type="checkbox"> 20% 할인가 보기</label><strong class="dc-val" hidden></strong>';
+    row.innerHTML = '<label class="dc-check"><input type="checkbox" aria-label="20% 할인가 보기"> 20% 할인가 보기</label><strong class="dc-val" hidden></strong>';
     host.insertAdjacentElement('afterend', row);
     row.querySelector('input').addEventListener('change', e => {
       on = e.target.checked;
