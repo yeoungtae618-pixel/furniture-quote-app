@@ -270,6 +270,7 @@
     lastDraft = JSON.stringify(collectDraft());
     lastImage = window.sketchDraft.image();
     setInterval(saveDraft, 1500);
+    window.saveDraftNow = saveDraft;
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden') saveDraft();
     });
@@ -299,3 +300,13 @@
     startDraft();
   });
 })();
+
+// 화면 위 새로고침 버튼: 작업 중인 내용을 먼저 저장한 뒤 새로고침 (같은 화면으로 돌아옴)
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-refresh]');
+  if (!b) return;
+  b.disabled = true;
+  b.classList.add('spin');
+  try { if (window.saveDraftNow) await Promise.race([window.saveDraftNow(), new Promise(r => setTimeout(r, 2500))]); } catch (err) { /* 저장 실패해도 새로고침 */ }
+  location.reload();
+});
