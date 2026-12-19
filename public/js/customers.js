@@ -310,6 +310,8 @@
           <button type="button" class="btn-outline btn-sm" data-act="studio">본견적</button>
           <button type="button" class="btn-outline btn-sm" data-act="field">현장 실측</button>
           ${hasQuote(q) ? '<button type="button" class="btn-outline btn-sm" data-act="view">계약서</button><button type="button" class="btn-outline btn-sm" data-act="send">문자</button>' : ''}
+          ${hasQuote(q) && !q.signatureImage ? '<button type="button" class="btn-outline btn-sm" data-act="sign">서명 받기(링크 보내기)</button>' : ''}
+          ${q.signedPdfAt ? '<button type="button" class="btn-outline btn-sm" data-act="pdf">서명본 PDF</button>' : ''}
         </div>
 
         <div class="cx-section">상태 변경</div>
@@ -372,6 +374,8 @@
       studio: () => goTo('studio'),
       field: () => goTo('field'),
       view: () => window.open('/viewer.html?id=' + encodeURIComponent(q.id), '_blank'),
+      sign: () => { if (window.WFlow && window.WFlow.sendContract) window.WFlow.sendContract(q, null); },
+      pdf: () => window.open('/api/quotes/' + encodeURIComponent(q.id) + '/signed.pdf', '_blank'),
       send: () => window.woodpeckerApp.openLinkResultModal(q, location.hostname, location.port),
       contract: () => confirm('계약 완료로 바꿀까요? (고객 서명 없이 직접 처리)') && patch({ stage: 'contract', stageNote: '직접 처리' }),
       paid: async () => {

@@ -29,6 +29,78 @@ document.addEventListener('DOMContentLoaded', async () => {
     return;
   }
 
+  // 서명은 됐는데 서명본 PDF가 아직 없으면(앞서 실패 등) 지금 만들어 올림
+  if (quoteData.signatureImage && !quoteData.signedPdfAt) setTimeout(() => saveSignedPdf(), 2500);
+
+  // ---------- 서명본 PDF (서명 이미지·서명 일시·고객 이름·연락처가 들어간 계약서 화면 그대로) ----------
+  function loadHtml2canvas() {
+    if (window.html2canvas) return Promise.resolve();
+    return new Promise((ok, no) => {
+      const sc = document.createElement('script');
+      sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js';
+      sc.onload = ok; sc.onerror = () => no(new Error('PDF 도구를 불러오지 못했습니다.'));
+      document.head.appendChild(sc);
+    });
+  }
+  function pdfFromPages(pages) {
+    const enc = new TextEncoder();
+    const parts = []; const offsets = []; let len = 0;
+    const push = c => { const b = typeof c === 'string' ? enc.encode(c) : c; parts.push(b); len += b.length; };
+    const pageW = 595.28;
+    const n = pages.length;
+    // 객체 번호: 1 카탈로그, 2 페이지 목록, 페이지마다 3개(페이지·이미지·내용)
+    const kids = pages.map((_, i) => `${3 + i * 3} 0 R`).join(' ');
+    push('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n');
+    const obj = (num, body) => { offsets[num] = len; push(`${num} 0 obj\n`); body(); push('\nendobj\n'); };
+    obj(1, () => push('<< /Type /Catalog /Pages 2 0 R >>'));
+    obj(2, () => push(`<< /Type /Pages /Kids [${kids}] /Count ${n} >>`));
+    pages.forEach((pg, i) => {
+      const base = 3 + i * 3;
+      const pageH = pageW * pg.h / pg.w;
+      const bin = atob(pg.jpg.split(',')[1]);
+      const img = new Uint8Array(bin.length);
+      for (let k = 0; k < bin.length; k++) img[k] = bin.charCodeAt(k);
+      const content = `q ${pageW.toFixed(2)} 0 0 ${pageH.toFixed(2)} 0 0 cm /Im${i} Do Q`;
+      obj(base, () => push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageW.toFixed(2)} ${pageH.toFixed(2)}] /Resources << /XObject << /Im${i} ${base + 1} 0 R >> >> /Contents ${base + 2} 0 R >>`));
+      obj(base + 1, () => { push(`<< /Type /XObject /Subtype /Image /Width ${pg.w} /Height ${pg.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${img.length} >>\nstream\n`); push(img); push('\nendstream'); });
+      obj(base + 2, () => push(`<< /Length ${content.length} >>\nstream\n${content}\nendstream`));
+    });
+    const total = 3 + n * 3;
+    const xref = len;
+    let table = `xref\n0 ${total}\n0000000000 65535 f \n`;
+    for (let i = 1; i < total; i++) table += String(offsets[i]).padStart(10, '0') + ' 00000 n \n';
+    push(table + `trailer\n<< /Size ${total} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`);
+    return new Blob(parts, { type: 'application/pdf' });
+  }
+  async function saveSignedPdf() {
+    try {
+      await loadHtml2canvas();
+      const paper = document.querySelector('.contract-paper');
+      const full = await window.html2canvas(paper, { scale: 2, backgroundColor: '#ffffff', useCORS: true, logging: false, windowWidth: Math.max(paper.scrollWidth, 800) });
+      // A4 비율로 잘라 여러 쪽으로
+      const pageHpx = Math.round(full.width * 842 / 595.28);
+      const pages = [];
+      for (let y = 0; y < full.height; y += pageHpx) {
+        const h = Math.min(pageHpx, full.height - y);
+        const c = document.createElement('canvas');
+        c.width = full.width; c.height = pageHpx;
+        const cx = c.getContext('2d');
+        cx.fillStyle = '#fff'; cx.fillRect(0, 0, c.width, c.height);
+        cx.drawImage(full, 0, y, full.width, h, 0, 0, full.width, h);
+        pages.push({ jpg: c.toDataURL('image/jpeg', 0.85), w: c.width, h: c.height });
+      }
+      const blob = pdfFromPages(pages);
+      const dataUrl = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(blob); });
+      const res = await fetch(`/api/quotes/${quoteId}/signed-pdf`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pdf: dataUrl }) });
+      const j = await res.json();
+      if (!j.success) throw new Error(j.message || 'PDF 저장 실패');
+      return true;
+    } catch (e) {
+      console.warn('서명본 PDF 저장 실패:', e.message);
+      return false;
+    }
+  }
+
   // 인쇄 / PDF 저장 버튼
   const printFn = () => window.print();
   const printBtnTop = document.getElementById('btn-print-contract');
@@ -323,10 +395,14 @@ document.addEventListener('DOMContentLoaded', async () => {
         body: JSON.stringify({ signature: sigData })
       });
       const result = await res.json();
-      if (result.success) {
-        alert('공급계약서 전자서명이 완료되었습니다. 안내 계좌로 계약금을 입금해 주시면 원목 재단 및 제작 일정이 확정됩니다.');
-        location.reload();
-      }
+      if (!result.success) throw new Error(result.message || '서명 저장 실패');
+      btn.innerText = '서명본 PDF 만드는 중...';
+      const again = await (await fetch(`/api/quotes/${quoteId}`)).json();
+      quoteData = again.quote; settingsData = again.settings || {};
+      renderContract(quoteData, settingsData);
+      await saveSignedPdf();
+      alert('공급계약서 전자서명이 완료되었습니다. 안내 계좌로 계약금을 입금해 주시면 원목 재단 및 제작 일정이 확정됩니다.');
+      location.reload();
     } catch (err) {
       alert('오류: ' + err.message);
       btn.disabled = false;
@@ -567,6 +643,13 @@ document.addEventListener('DOMContentLoaded', async () => {
       signSec.style.display = 'none';
       signedCard.style.display = 'block';
 
+      if (q.signedAt) {
+        const kst = new Date(new Date(q.signedAt).getTime() + 9 * 3600 * 1000);
+        const two = v => String(v).padStart(2, '0');
+        setText('sign-box-signed-at', `${kst.getUTCFullYear()}-${two(kst.getUTCMonth() + 1)}-${two(kst.getUTCDate())} ${two(kst.getUTCHours())}:${two(kst.getUTCMinutes())}:${two(kst.getUTCSeconds())} (한국시간)`);
+        const row = document.getElementById('sign-box-signed-row');
+        if (row) row.style.display = '';
+      }
       if (q.signatureImage && buyerSlot) {
         buyerSlot.innerHTML = `<img src="${q.signatureImage}" alt="구매자 전자서명" style="max-height:48px; max-width:150px; vertical-align:middle;">`;
       }

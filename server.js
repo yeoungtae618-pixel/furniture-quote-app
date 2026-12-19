@@ -113,6 +113,7 @@ app.get('/login', (req, res) => res.redirect(302, '/admin'));
 app.use('/api', (req, res, next) => {
   const isPublic = (req.method === 'GET' && /^\/quotes\/[A-Za-z0-9-]+$/.test(req.path))
     || (req.method === 'POST' && /^\/quotes\/[A-Za-z0-9-]+\/sign$/.test(req.path))
+    || (req.method === 'POST' && /^\/quotes\/[A-Za-z0-9-]+\/signed-pdf$/.test(req.path))
     || (req.method === 'POST' && req.path === '/public/inquiry');
   if (isPublic || isAdmin(req)) return next();
   res.status(401).json({ success: false, message: '로그인이 필요합니다.' });
@@ -534,6 +535,12 @@ app.get('/api/quotes/:id', (req, res) => {
     return res.status(404).json({ success: false, message: '견적서를 찾을 수 없습니다.' });
   }
   const settings = { ...DEFAULT_SETTINGS, ...readJson(SETTINGS_FILE, DEFAULT_SETTINGS) };
+  // 서명된 계약은 서명 당시 내용(스냅샷)으로만 보여줌 → 이후 수정해도 계약서는 그대로
+  const snap = quote.contractSnapshot;
+  if (snap) {
+    const { settings: snapSettings, ...fields } = snap;
+    return res.json({ success: true, quote: withStage({ ...quote, ...fields }), settings: snapSettings || publicSettings(settings) });
+  }
   res.json({ success: true, quote: withStage(quote), settings: publicSettings(settings) });
 });
 
@@ -643,6 +650,9 @@ app.patch('/api/quotes/:id', (req, res) => {
     if (b[k] !== undefined) quote[k] = b[k];
   });
   if (b.items !== undefined) quote.source = 'drawing';
+  if (b.status === 'pending' && quote.signatureImage) {
+    return res.status(409).json({ success: false, message: '고객이 서명한 계약서는 되돌릴 수 없습니다. 내용을 바꾸려면 새 고객 건으로 다시 만들어 주세요.' });
+  }
   if (['pending', 'signed', 'paid'].includes(b.status)) quote.status = b.status;
 
   // 자동 진행: 사진 도면 저장 → 실측, 견적 저장 → 견적
@@ -735,22 +745,64 @@ app.delete('/api/quotes/:id', (req, res) => {
   quotes = quotes.filter(q => q.id !== req.params.id);
   writeJson(QUOTES_FILE, quotes);
   writeJson(photoFile(req.params.id), { src: '' });
+  writeJson(signedPdfFile(req.params.id), { pdf: '' });
   res.json({ success: true });
 });
 
 // 7. 계약서 서명 날인
+const signedPdfFile = id => path.join(DATA_DIR, 'signedpdf_' + String(id).replace(/[^A-Za-z0-9-]/g, '') + '.json');
+const SNAPSHOT_KEYS = ['customer', 'items', 'spec', 'pricing', 'orderGrandTotal', 'orderGrandDeposit', 'depositPercent', 'installDate', 'poConfirm', 'rough', 'createdAt', 'siteName'];
+
 app.post('/api/quotes/:id/sign', (req, res) => {
   const quotes = readJson(QUOTES_FILE, []);
   const idx = quotes.findIndex(q => q.id === req.params.id);
   if (idx === -1) return res.status(404).json({ success: false, message: '견적서를 찾을 수 없습니다.' });
+  const q = quotes[idx];
+  if (q.signatureImage || q.contractSnapshot) return res.status(409).json({ success: false, message: '이미 서명이 끝난 계약서입니다.' });
+  const sig = String((req.body && req.body.signature) || '');
+  if (!/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(sig) || sig.length > 400000) return res.status(400).json({ success: false, message: '서명 이미지가 올바르지 않습니다.' });
 
-  quotes[idx].status = 'signed';
-  quotes[idx].signedAt = new Date().toISOString();
-  quotes[idx].signatureImage = req.body.signature;
-  advanceStage(quotes[idx], 'contract', '고객 서명');
+  const settings = { ...DEFAULT_SETTINGS, ...readJson(SETTINGS_FILE, DEFAULT_SETTINGS) };
+  const snap = JSON.parse(JSON.stringify(SNAPSHOT_KEYS.reduce((o, k) => { if (q[k] !== undefined) o[k] = q[k]; return o; }, {})));
+  snap.settings = publicSettings(settings);
+  q.contractSnapshot = snap;
+  q.status = 'signed';
+  q.signedAt = new Date().toISOString();
+  q.signatureImage = sig;
+  q.signMeta = { ip: String(req.headers['x-forwarded-for'] || req.ip || '').split(',')[0].trim().slice(0, 60), ua: String(req.headers['user-agent'] || '').slice(0, 200) };
+  advanceStage(q, 'contract', '고객 서명');
   writeJson(QUOTES_FILE, quotes);
+  res.json({ success: true, quote: q });
+});
 
-  res.json({ success: true, quote: quotes[idx] });
+// 서명본 PDF: 서명한 화면에서 만들어 한 번만 올림 (관리자 화면에서 열람)
+app.post('/api/quotes/:id/signed-pdf', (req, res) => {
+  const quotes = readJson(QUOTES_FILE, []);
+  const q = quotes.find(x => x.id === req.params.id);
+  if (!q) return res.status(404).json({ success: false, message: '견적서를 찾을 수 없습니다.' });
+  if (!q.signatureImage) return res.status(409).json({ success: false, message: '서명 전입니다.' });
+  if (q.signedPdfAt) return res.json({ success: true, already: true });
+  const pdf = String((req.body && req.body.pdf) || '');
+  const m = pdf.match(/^data:application\/pdf;base64,([A-Za-z0-9+/=]+)$/);
+  if (!m || pdf.length > 12 * 1024 * 1024) return res.status(400).json({ success: false, message: 'PDF 형식이 올바르지 않습니다.' });
+  const buf = Buffer.from(m[1], 'base64');
+  if (buf.slice(0, 5).toString() !== '%PDF-') return res.status(400).json({ success: false, message: 'PDF 형식이 올바르지 않습니다.' });
+  writeJson(signedPdfFile(q.id), { pdf });
+  q.signedPdfAt = new Date().toISOString();
+  q.signedPdfHash = crypto.createHash('sha256').update(buf).digest('hex');
+  q.signedPdfSize = buf.length;
+  writeJson(QUOTES_FILE, quotes);
+  res.json({ success: true });
+});
+
+app.get('/api/quotes/:id/signed.pdf', (req, res) => {
+  const saved = readJson(signedPdfFile(req.params.id), { pdf: '' });
+  const m = String(saved.pdf || '').match(/^data:application\/pdf;base64,(.+)$/);
+  if (!m) return res.status(404).type('text').send('서명본 PDF가 아직 없습니다.');
+  res.set('Content-Type', 'application/pdf');
+  res.set('Content-Disposition', `inline; filename="${String(req.params.id).replace(/[^A-Za-z0-9-]/g, '')}.pdf"`);
+  res.set('Cache-Control', 'no-store');
+  res.send(Buffer.from(m[1], 'base64'));
 });
 
 // 8. 입금 확인 처리
@@ -861,7 +913,6 @@ app.post('/api/quotes/:id/flow', (req, res) => {
   if (!quote) return res.status(404).json({ success: false, message: '고객을 찾을 수 없습니다.' });
   const now = new Date().toISOString();
   if (action === 'contractSent') {
-    if (!quote.poConfirm) return res.status(409).json({ success: false, message: 'F 업체의 발주 확정서가 아직 없습니다.' });
     quote.contractSentAt = now;
   } else if (action === 'made') {
     if (quote.status === 'pending') return res.status(409).json({ success: false, message: '고객 서명 전입니다.' });

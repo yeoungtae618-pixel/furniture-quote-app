@@ -242,10 +242,10 @@
           }))
           + section('서명 완료 · 계약금 확인', signed, q => card(q, {
             tag: '서명 ' + day(q.signedAt), when: '',
-            actions: btn('contract', '계약서 보기') + btn('paid', '계약금 입금 확인', true)
+            actions: btn('contract', '계약서 보기') + (q.signedPdfAt ? btn('pdf', '서명본 PDF') : '') + btn('paid', '계약금 입금 확인', true)
           }))
           + section('FIANCE 가구 실측·실견적 중', wait, q => card(q, { tag: q.po.measuredAt ? '실측 끝' : '실측 전', tagClass: 'muted', when: '발주 ' + day(q.po.sentAt), sheet: true }))
-          + section('계약 완료 (최근)', paid, q => card(q, { tag: '계약금 입금', when: day(q.paidAt), actions: btn('contract', '계약서 보기') }));
+          + section('계약 완료 (최근)', paid, q => card(q, { tag: '계약금 입금', when: day(q.paidAt), actions: btn('contract', '계약서 보기') + (q.signedPdfAt ? btn('pdf', '서명본 PDF') : '') }));
       }
     },
     // W: 리뷰
@@ -315,6 +315,7 @@
       case 'formula': return openCustomer(q, 'formula');
       case 'goRequote': return window.switchView('flow-requote');
       case 'contract': return window.open('/viewer.html?id=' + id, '_blank');
+      case 'pdf': return window.open('/api/quotes/' + id + '/signed.pdf', '_blank');
       case 'measured': {
         const note = prompt('실측 메모 (없으면 비워두세요)', '');
         if (note === null) return;
@@ -381,6 +382,7 @@
       <div class="flow-msg-btns">
         <button type="button" class="btn-primary" id="msg-send" ${phone ? '' : 'disabled'}>문자 바로 보내기</button>
         <a class="btn-outline" id="msg-app" href="#">문자 앱 열기</a>
+        <button type="button" class="btn-outline" id="msg-share">카톡·공유</button>
         <button type="button" class="btn-outline" id="msg-copy">내용 복사</button>
       </div>
       <p class="flow-note">문자 바로 보내기는 설정 &gt; 문자 발송(솔라피)이 연결돼 있어야 합니다.</p>`);
@@ -390,6 +392,15 @@
     refreshApp();
     textEl.addEventListener('input', refreshApp);
     appLink.addEventListener('click', () => { setTimeout(close, 300); onSent && onSent(); });
+    const shareBtn = box.querySelector('#msg-share');
+    if (!navigator.share) shareBtn.style.display = 'none';
+    shareBtn.onclick = async () => {
+      try {
+        await navigator.share({ text: textEl.value });
+        close();
+        onSent && onSent();
+      } catch (e) { if (!e || e.name !== 'AbortError') toast('공유창을 열지 못했습니다. 내용 복사를 쓰세요.'); }
+    };
     box.querySelector('#msg-copy').onclick = async () => {
       try { await navigator.clipboard.writeText(textEl.value); toast('복사했습니다. 카카오톡이나 문자에 붙여 넣으세요.'); } catch (e) { prompt('아래 내용을 복사하세요.', textEl.value); }
       close();
@@ -419,8 +430,9 @@
   function sendContract(q, view) {
     const link = `${location.origin}/viewer.html?id=${encodeURIComponent(q.id)}`;
     const conf = q.poConfirm || {};
+    const total = conf.grand || q.orderGrandTotal || 0;
     const text = `[${companyName()}] ${q.customer.name}님, 맞춤 가구 제작·시공 공급계약서입니다.\n`
-      + `합계 ${won(conf.grand)} (VAT 포함), 계약금 ${won(q.orderGrandDeposit)}\n`
+      + `합계 ${won(total)}${conf.grand ? ' (VAT 포함)' : ''}, 계약금 ${won(q.orderGrandDeposit)}\n`
       + `시공 예정일 ${conf.installDate || '협의'}\n`
       + `아래 링크에서 내용을 확인하고 서명해 주세요.\n${link}`;
     messageModal('고객에게 계약서 보내기', q, text, async () => {
@@ -442,5 +454,5 @@
     });
   }
 
-  window.WFlow = { render, sendPo, load };
+  window.WFlow = { render, sendPo, load, sendContract };
 })();
