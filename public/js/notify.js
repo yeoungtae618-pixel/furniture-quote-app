@@ -46,12 +46,14 @@
         <p style="margin:0 0 8px;">고객이 계약서에 서명하면 대표님 폰으로 바로 알림이 갑니다. 한 번만 설정하세요.</p>
         <ol style="margin:0 0 10px 18px; padding:0;">
           <li>폰에 <b>ntfy</b> 앱 설치 (앱스토어·플레이스토어, 무료)</li>
-          <li>앱에서 <b>+</b> 누르고 아래 주제 이름을 그대로 넣고 구독</li>
+          <li>이 화면을 <b>폰</b>에서 열고 <b>폰 앱에서 바로 구독</b>을 누르기 (안 되면 앱에서 <b>+</b> 누르고 아래 주제 이름을 붙여넣기)</li>
           <li>아래 <b>테스트 알림</b>을 눌러 폰에 오는지 확인</li>
         </ol>
         <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:8px;">
           <code id="notify-topic" style="background:#f3f3f3; padding:6px 10px; border-radius:6px; user-select:all;">${esc(info.topic)}</code>
           <button type="button" class="btn-outline btn-sm" id="notify-copy">복사</button>
+          <a class="btn-outline btn-sm" id="notify-open" href="ntfy://ntfy.sh/${esc(info.topic)}" style="text-decoration:none;">폰 앱에서 바로 구독</a>
+          <a class="btn-outline btn-sm" href="${esc(info.url)}" target="_blank" rel="noopener" style="text-decoration:none;">웹에서 열기</a>
           <button type="button" class="btn-primary btn-sm" id="notify-test" style="width:auto;">테스트 알림</button>
           <button type="button" class="btn-outline btn-sm" id="notify-browser">이 기기 브라우저 알림 켜기</button>
         </div>
