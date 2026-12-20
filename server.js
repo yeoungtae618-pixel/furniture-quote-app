@@ -126,7 +126,7 @@ app.use('/api', (req, res, next) => {
   if (!role || role === 'admin') return next();
   const p = req.path;
   const ownerOnly = (req.method !== 'GET' && (p === '/settings' || p.startsWith('/doors') || p === '/sms/config' || p === '/sketch/ai-config'))
-    || p.startsWith('/partner') || p.startsWith('/ledger')
+    || p.startsWith('/partner') || p.startsWith('/ledger') || p.startsWith('/notify')
     || (req.method === 'DELETE' && /^\/quotes\//.test(p));
   if (ownerOnly) return res.status(403).json({ success: false, message: '대표만 할 수 있습니다.' });
   next();
@@ -388,7 +388,7 @@ function getLocalIpAddress() {
 
 // AI 키는 어떤 응답에도 포함하지 않음
 function publicSettings(settings) {
-  const { aiApiKey, smsApiKey, smsApiSecret, rolePass, partnerInfo, companyBackup, ...rest } = settings;
+  const { aiApiKey, smsApiKey, smsApiSecret, rolePass, partnerInfo, companyBackup, notifyTopic, ...rest } = settings;
   return rest;
 }
 
@@ -435,7 +435,7 @@ app.get('/api/settings', (req, res) => {
 
 app.post('/api/settings', (req, res) => {
   const current = readJson(SETTINGS_FILE, DEFAULT_SETTINGS);
-  const { aiApiKey, smsApiKey, smsApiSecret, smsSender, rolePass, partnerInfo, companyBackup, ...changes } = req.body;
+  const { aiApiKey, smsApiKey, smsApiSecret, smsSender, rolePass, partnerInfo, companyBackup, notifyTopic, ...changes } = req.body;
   const updated = { ...current, ...changes };
   writeJson(SETTINGS_FILE, updated);
   res.json({ success: true, settings: publicSettings(updated) });
@@ -806,6 +806,44 @@ app.post('/api/client-log', (req, res) => {
   res.json({ success: true });
 });
 
+// 서명 알림: 무료 푸시(ntfy.sh). 추측할 수 없는 주제 이름을 대표 폰의 ntfy 앱에서 구독하면 알림이 옴
+function getNotifyTopic() {
+  const cur = readJson(SETTINGS_FILE, DEFAULT_SETTINGS);
+  if (cur.notifyTopic) return cur.notifyTopic;
+  const topic = 'wp-' + crypto.randomBytes(12).toString('hex');
+  writeJson(SETTINGS_FILE, { ...cur, notifyTopic: topic });
+  return topic;
+}
+async function pushNotify(title, message, click) {
+  try {
+    const cur = readJson(SETTINGS_FILE, DEFAULT_SETTINGS);
+    if (!cur.notifyTopic || cur.notifyOff) return false;
+    const ctrl = new AbortController(); const t = setTimeout(() => ctrl.abort(), 8000);
+    const r = await fetch('https://ntfy.sh/', {
+      method: 'POST', signal: ctrl.signal, headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ topic: cur.notifyTopic, title, message, tags: ['memo'], priority: 4, ...(click ? { click } : {}) })
+    });
+    clearTimeout(t);
+    if (!r.ok) console.warn('[notify] ntfy', r.status);
+    return r.ok;
+  } catch (e) { console.warn('[notify] fail', e.message); return false; }
+}
+app.get('/api/notify', (req, res) => {
+  const topic = getNotifyTopic();
+  const cur = readJson(SETTINGS_FILE, DEFAULT_SETTINGS);
+  res.json({ success: true, topic, url: 'https://ntfy.sh/' + topic, off: !!cur.notifyOff });
+});
+app.post('/api/notify/test', async (req, res) => {
+  getNotifyTopic();
+  const ok = await pushNotify('알림 테스트', '계약서 서명 알림이 이 폰으로 옵니다.');
+  res.json({ success: ok, message: ok ? '보냈습니다.' : '보내지 못했습니다. 잠시 후 다시 해 보세요.' });
+});
+app.post('/api/notify/off', (req, res) => {
+  const cur = readJson(SETTINGS_FILE, DEFAULT_SETTINGS);
+  writeJson(SETTINGS_FILE, { ...cur, notifyOff: !!(req.body && req.body.off) });
+  res.json({ success: true });
+});
+
 // 짧은 링크 만들기 (이미 있으면 그대로)
 // 고객 링크용 대표 주소: 이 도메인이 실제로 이 앱에 연결돼 있을 때만 사용 (아니면 지금 접속한 주소)
 const PUBLIC_BASE_URL = (process.env.PUBLIC_BASE_URL || 'https://woodpeckerofficial.com').replace(/\/+$/, '');
@@ -890,6 +928,12 @@ app.post('/api/quotes/:id/sign', (req, res) => {
   advanceStage(q, 'contract', '고객 서명');
   writeJson(QUOTES_FILE, quotes);
   res.json({ success: true, quote: q });
+  // 대표에게 서명 알림 (응답 뒤, 실패해도 서명에는 영향 없음)
+  const kst = new Date(Date.now() + 9 * 3600000).toISOString().replace('T', ' ').slice(0, 16);
+  const total = (q.poConfirm && q.poConfirm.grand) || q.orderGrandTotal || 0;
+  const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0];
+  pushNotify('계약서 서명 완료', `${(q.customer && q.customer.name) || '고객'}님이 계약서에 서명했습니다.${total ? ' 합계 ' + Number(total).toLocaleString('ko-KR') + '원.' : ''} (${kst})`, proto + '://' + req.get('host') + '/admin')
+    .then(ok => { if (ok) { const qs = readJson(QUOTES_FILE, []); const x = qs.find(y => y.id === q.id); if (x) { x.signNotifiedAt = new Date().toISOString(); writeJson(QUOTES_FILE, qs); } } });
 });
 
 // 서명본 PDF: 서명한 화면에서 만들어 한 번만 올림 (관리자 화면에서 열람)
