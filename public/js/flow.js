@@ -430,6 +430,7 @@
   async function contractLink(q) {
     try {
       const r = await api(`/api/quotes/${encodeURIComponent(q.id)}/short-link`, 'POST', {});
+      if (r && r.url) return r.url;
       if (r && r.path) return location.origin + r.path;
     } catch (e) { /* 짧은 링크를 못 만들면 기존 주소 */ }
     return `${location.origin}/viewer.html?id=${encodeURIComponent(q.id)}`;

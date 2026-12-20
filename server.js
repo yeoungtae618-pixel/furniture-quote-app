@@ -793,12 +793,31 @@ const contractDocFile = id => path.join(DATA_DIR, 'contractdoc_' + String(id).re
 const SNAPSHOT_KEYS = ['contractDoc', 'customer', 'items', 'spec', 'pricing', 'orderGrandTotal', 'orderGrandDeposit', 'depositPercent', 'installDate', 'poConfirm', 'rough', 'createdAt', 'siteName'];
 
 // 짧은 링크 만들기 (이미 있으면 그대로)
-app.post('/api/quotes/:id/short-link', (req, res) => {
+// 고객 링크용 대표 주소: 이 도메인이 실제로 이 앱에 연결돼 있을 때만 사용 (아니면 지금 접속한 주소)
+const PUBLIC_BASE_URL = (process.env.PUBLIC_BASE_URL || 'https://woodpeckerofficial.com').replace(/\/+$/, '');
+const APP_ID = crypto.createHash('sha256').update('app-id:' + sessionSecret).digest('hex').slice(0, 16);
+app.get('/app-id', (req, res) => { res.set('Cache-Control', 'no-store'); res.type('text').send(APP_ID); });
+let publicBaseCache = { ok: false, at: 0 };
+async function publicBaseOk() {
+  if (Date.now() - publicBaseCache.at < 10 * 60 * 1000) return publicBaseCache.ok;
+  let ok = false;
+  try {
+    const ctrl = new AbortController(); const t = setTimeout(() => ctrl.abort(), 5000);
+    const r = await fetch(PUBLIC_BASE_URL + '/app-id', { signal: ctrl.signal });
+    clearTimeout(t);
+    ok = r.ok && (await r.text()).trim() === APP_ID;
+  } catch (e) { ok = false; }
+  publicBaseCache = { ok, at: Date.now() };
+  return ok;
+}
+
+app.post('/api/quotes/:id/short-link', async (req, res) => {
   const quotes = readJson(QUOTES_FILE, []);
   const q = quotes.find(x => x.id === req.params.id);
   if (!q) return res.status(404).json({ success: false, message: '견적서를 찾을 수 없습니다.' });
   if (!q.shortCode) { q.shortCode = newShortCode(quotes); writeJson(QUOTES_FILE, quotes); }
-  res.json({ success: true, code: q.shortCode, path: '/s/' + q.shortCode });
+  const base = (await publicBaseOk()) ? PUBLIC_BASE_URL : '';
+  res.json({ success: true, code: q.shortCode, path: '/s/' + q.shortCode, url: base ? base + '/s/' + q.shortCode : '' });
 });
 
 // 확정된 계약서 원본(쪽 이미지)을 고객 건에 붙이기 → 고객은 이 계약서 그대로 보고 서명
