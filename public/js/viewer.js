@@ -4,7 +4,7 @@
 
 document.addEventListener('DOMContentLoaded', async () => {
   const urlParams = new URLSearchParams(window.location.search);
-  const quoteId = urlParams.get('id');
+  const quoteId = window.__QID || urlParams.get('id');
 
   if (!quoteId) {
     alert('유효하지 않은 계약서 링크입니다.');
@@ -24,6 +24,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     quoteData = data.quote;
     settingsData = data.settings || {};
     renderContract(quoteData, settingsData);
+    await applyContractDoc(quoteData);
   } catch (err) {
     alert('계약서 로딩 오류: ' + err.message);
     return;
@@ -31,6 +32,30 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   // 서명은 됐는데 서명본 PDF가 아직 없으면(앞서 실패 등) 지금 만들어 올림
   if (quoteData.signatureImage && !quoteData.signedPdfAt) setTimeout(() => saveSignedPdf(), 2500);
+
+  // ---------- 확정 계약서 원본(쪽 이미지)이 붙어 있으면: 앱 기본 양식 대신 그 계약서를 그대로 보여 줌 ----------
+  async function applyContractDoc(q) {
+    const meta = q && q.contractDoc;
+    if (!meta || !meta.pageCount) return;
+    const box = document.getElementById('contract-doc-pages');
+    if (!box || box.dataset.loaded) return;
+    const res = await fetch(`/api/quotes/${encodeURIComponent(quoteId)}/contract-doc`);
+    const data = await res.json();
+    const pages = (data && data.pages) || [];
+    if (!pages.length) return;
+    box.innerHTML = pages.map((src, i) =>
+      `<img src="${src}" alt="계약서 ${i + 1}쪽" style="display:block;width:100%;height:auto;border:1px solid #e5e5e5;margin:0 0 12px;">`).join('');
+    await Promise.all(Array.from(box.querySelectorAll('img')).map(img => img.complete ? null : new Promise(r => { img.onload = img.onerror = r; })));
+    box.style.display = '';
+    box.dataset.loaded = '1';
+    const tpl = document.getElementById('doc-template-body');
+    if (tpl) tpl.style.display = 'none';
+    const card3d = document.getElementById('viewer-3d-card');
+    if (card3d) card3d.style.display = 'none';
+    setText('doc-sign-title', '계약 체결 확인 및 당사자 날인');
+    setText('doc-sign-lead', `'갑'과 '을'은 위 계약서(총 ${pages.length}쪽)의 내용과 도면을 충분히 설명받고 동의하였음을 증명하기 위하여 아래와 같이 서명·날인한다.`);
+    setText('sign-agree-text', `위 계약서(총 ${pages.length}쪽)의 계약 조건·금액·도면을 모두 확인하였으며, 이에 동의하여 전자서명을 완료합니다.`);
+  }
 
   // ---------- 서명본 PDF (서명 이미지·서명 일시·고객 이름·연락처가 들어간 계약서 화면 그대로) ----------
   function loadHtml2canvas() {

@@ -427,12 +427,20 @@
     return st.companyName || '';
   }
 
-  function sendContract(q, view) {
-    const link = `${location.origin}/viewer.html?id=${encodeURIComponent(q.id)}`;
+  async function contractLink(q) {
+    try {
+      const r = await api(`/api/quotes/${encodeURIComponent(q.id)}/short-link`, 'POST', {});
+      if (r && r.path) return location.origin + r.path;
+    } catch (e) { /* 짧은 링크를 못 만들면 기존 주소 */ }
+    return `${location.origin}/viewer.html?id=${encodeURIComponent(q.id)}`;
+  }
+
+  async function sendContract(q, view) {
+    const link = await contractLink(q);
     const conf = q.poConfirm || {};
     const total = conf.grand || q.orderGrandTotal || 0;
     const text = `[${companyName()}] ${q.customer.name}님, 맞춤 가구 제작·시공 공급계약서입니다.\n`
-      + `합계 ${won(total)}${conf.grand ? ' (VAT 포함)' : ''}, 계약금 ${won(q.orderGrandDeposit)}\n`
+      + (total ? `합계 ${won(total)}${conf.grand ? ' (VAT 포함)' : ''}${q.orderGrandDeposit ? ', 계약금 ' + won(q.orderGrandDeposit) : ''}\n` : '')
       + `시공 예정일 ${conf.installDate || '협의'}\n`
       + `아래 링크에서 내용을 확인하고 서명해 주세요.\n${link}`;
     messageModal('고객에게 계약서 보내기', q, text, async () => {
