@@ -816,6 +816,7 @@ function getNotifyTopic() {
 }
 async function pushNotify(title, message, click) {
   try {
+    getNotifyTopic(); // 아직 설정 화면을 안 열었어도 주제를 만들어 둠 (나중에 구독해도 최근 알림을 볼 수 있음)
     const cur = readJson(SETTINGS_FILE, DEFAULT_SETTINGS);
     if (!cur.notifyTopic || cur.notifyOff) return false;
     const ctrl = new AbortController(); const t = setTimeout(() => ctrl.abort(), 8000);
