@@ -407,9 +407,15 @@
       'c-name': 'customerName', 'c-phone': 'customerPhone', 'c-address': 'customerAddress', 'c-site': 'siteName',
       'c-rep': 'repName', 'c-measure': 'measureDate', 'c-install': 'installDate', 'c-memo': 'memo', 'c-as': 'asMemo'
     };
+    const signedLock = !!(q.signatureImage || q.contractSnapshot);
     Object.keys(map).forEach(id => {
       const el = document.getElementById(id);
       if (!el) return;
+      // 서명된 계약: 고객 정보·현장명은 잠금 (계약서 내용)
+      if (signedLock && ['c-name', 'c-phone', 'c-address', 'c-site'].includes(id)) {
+        el.readOnly = true; el.title = '고객이 서명한 계약이라 바꿀 수 없습니다.'; el.style.background = '#f3f3f3';
+        return;
+      }
       el.addEventListener('change', async () => {
         if (id === 'c-name' && !el.value.trim()) { el.value = q.customer.name; return; }
         const redraw = id === 'c-install';

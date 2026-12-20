@@ -672,6 +672,12 @@ app.patch('/api/quotes/:id', (req, res) => {
   if (quote.status !== 'pending' && contractKeys.some(k => b[k] !== undefined)) {
     return res.status(409).json({ success: false, message: '서명 또는 입금이 끝난 계약의 도면과 금액은 바꿀 수 없습니다. 상태를 견적 대기로 바꾼 뒤 수정하세요.' });
   }
+  // 고객이 서명한 계약은 계약 내용(고객 정보·품목·금액·산출표·현장명)을 바꿀 수 없음 → 바꾸려면 새 고객 건으로
+  const signedLocked = !!(quote.signatureImage || quote.contractSnapshot);
+  const lockedKeys = ['customerName', 'customerPhone', 'customerAddress', 'rough', 'siteName', ...contractKeys];
+  if (signedLocked && (lockedKeys.some(k => b[k] !== undefined) || (b.status !== undefined && b.status !== quote.status && b.status !== 'paid'))) {
+    return res.status(409).json({ success: false, message: '고객이 서명한 계약서는 수정할 수 없습니다. 내용을 바꾸려면 새 고객 건으로 다시 만들어 주세요.' });
+  }
   const fieldMap = { customerName: 'name', customerPhone: 'phone', customerAddress: 'address' };
   Object.keys(fieldMap).forEach(k => {
     if (b[k] !== undefined) quote.customer[fieldMap[k]] = String(b[k]).trim();
@@ -956,6 +962,7 @@ app.post('/api/quotes/:id/po', (req, res) => {
   const { quotes, quote } = findQuote(req.params.id);
   if (!quote) return res.status(404).json({ success: false, message: '고객을 찾을 수 없습니다.' });
   if (quote.po && quote.po.status === 'confirmed') return res.status(409).json({ success: false, message: 'F 업체가 이미 발주를 확정했습니다.' });
+  if (quote.signatureImage || quote.contractSnapshot) return res.status(409).json({ success: false, message: '고객이 서명한 계약은 바꿀 수 없습니다.' });
   const b = req.body || {};
   const rough = b.rough;
   if (!rough || typeof rough !== 'object' || !rough.sheet || !Array.isArray(rough.sheet.rows) || !rough.sheet.rows.length || JSON.stringify(rough).length > 50000) {
