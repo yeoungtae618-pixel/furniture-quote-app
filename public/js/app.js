@@ -93,50 +93,68 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   // 1. 서버 초기 데이터 로드 (설정, 도어목록, 서버IP)
   async function loadInitialData() {
+    // 서버 응답을 받아 JSON으로 (잠깐 끊기거나 서버가 깨어나는 중이면 두 번 더 시도)
+    async function getJson(url) {
+      let last;
+      for (let i = 0; i < 3; i++) {
+        try {
+          const r = await fetch(url, { cache: 'no-store' });
+          if (r.status === 401) { location.href = '/admin'; throw new Error('로그인 필요'); }
+          if (!r.ok) throw new Error(url + ' 응답 ' + r.status);
+          return await r.json();
+        } catch (e) { last = e; await new Promise(ok => setTimeout(ok, 1500)); }
+      }
+      throw last;
+    }
+    const errs = [];
+    const step = (name, fn) => { try { fn(); } catch (e) { console.error(name, e); errs.push(name + ': ' + (e && e.message || e)); } };
+    let setRes = {}, doorRes = {}, infoRes = {};
     try {
-      const [setRes, doorRes, infoRes] = await Promise.all([
-        fetch('/api/settings').then(r => r.json()),
-        fetch('/api/doors').then(r => r.json()),
-        fetch('/api/server-info').then(r => r.json())
-      ]);
+      [setRes, doorRes, infoRes] = await Promise.all([getJson('/api/settings'), getJson('/api/doors'), getJson('/api/server-info')]);
+    } catch (e) {
+      errs.push('불러오기: ' + (e && e.message || e));
+    }
 
+    step('설정', () => {
       if (setRes.success) {
         settings = setRes.settings;
         updateAppBrandHeaders(settings.companyName);
       }
       if (doorRes.success) doorCatalog = doorRes.doors;
       if (infoRes.success) serverInfo = infoRes;
-
+    });
+    step('도어', () => {
       if (doorCatalog.length > 0) {
         state.selectedDoor = doorCatalog[0];
         state.spec.doorColor = state.selectedDoor.colorHex;
         state.spec.doorStyle = state.selectedDoor.style === 'shaker' ? 'shaker' : 'flat';
         updateSelectedDoorCard();
       }
-
-      // 사이드바 모바일 접속 IP 표시
-      const mobileUrl = `http://${serverInfo.localIp}:${serverInfo.port}`;
+    });
+    step('접속주소', () => {
       const ipDisplay = document.getElementById('sidebar-mobile-url');
-      if (ipDisplay) ipDisplay.innerText = mobileUrl;
+      if (ipDisplay && serverInfo && serverInfo.localIp) ipDisplay.innerText = `http://${serverInfo.localIp}:${serverInfo.port}`;
+    });
+    // 설정 및 사업자 정보 폼 채우기
+    step('사업자정보', populateCompanyForm);
+    step('설정폼', populateSettingsForm);
+    step('도어표', renderDoorAdminTable);
+    // 3D 엔진 초기화
+    step('3D', init3DEngine);
+    step('품목창', initCategoryModalEvents);
+    step('견적계산', calculateQuote);
+    // 영업사원 실측 워크벤치 바인딩 및 동기화
+    step('실측폼', bindFieldFormEvents);
+    step('실측동기화', syncFieldFormFromState);
+    step('주택뷰', setupHouseAuthorityControls);
+    window.woodpeckerApp.ready = true;
 
-      // 설정 및 사업자 정보 폼 채우기
-      populateCompanyForm();
-      populateSettingsForm();
-      renderDoorAdminTable();
-
-      // 3D 엔진 초기화
-      init3DEngine();
-      initCategoryModalEvents();
-      calculateQuote();
-
-      // 영업사원 실측 워크벤치 바인딩 및 동기화
-      bindFieldFormEvents();
-      syncFieldFormFromState();
-      setupHouseAuthorityControls();
-      window.woodpeckerApp.ready = true;
-    } catch (err) {
-      console.error('Initial load error:', err);
-      showToast('서버 데이터 로딩 중 오류가 발생했습니다.');
+    if (errs.length) {
+      console.error('Initial load errors:', errs);
+      showToast('화면 일부 준비 중 오류: ' + errs[0]);
+      // 원인 확인용으로 서버 기록에 남김 (개인정보 없음)
+      fetch('/api/client-log', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ where: 'loadInitialData', errs, w: window.innerWidth, ua: navigator.userAgent }) }).catch(() => {});
     }
   }
 
