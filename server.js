@@ -114,6 +114,7 @@ app.use('/api', (req, res, next) => {
   const isPublic = (req.method === 'GET' && /^\/quotes\/[A-Za-z0-9-]+$/.test(req.path))
     || (req.method === 'POST' && /^\/quotes\/[A-Za-z0-9-]+\/sign$/.test(req.path))
     || (req.method === 'POST' && /^\/quotes\/[A-Za-z0-9-]+\/signed-pdf$/.test(req.path))
+    || (req.method === 'GET' && /^\/quotes\/[A-Za-z0-9-]+\/contract-doc$/.test(req.path))
     || (req.method === 'POST' && req.path === '/public/inquiry');
   if (isPublic || isAdmin(req)) return next();
   res.status(401).json({ success: false, message: '로그인이 필요합니다.' });
@@ -172,6 +173,42 @@ app.get(Object.keys(SITE_PAGES), (req, res) => {
   const file = SITE_PAGES[req.path] || SITE_PAGES[req.path.replace(/\/$/, '')];
   if (!file) return res.redirect(301, req.path.replace(/\/$/, ''));
   res.sendFile(path.join(__dirname, 'public', 'site', file));
+});
+
+// 고객에게 보내는 짧은 계약서 링크: /s/짧은코드 (카톡 미리보기에 업체명 · "계약서 서명")
+const SHORT_ALPHA = 'abcdefghjkmnpqrstuvwxyz23456789';
+function newShortCode(quotes) {
+  let c;
+  do { c = Array.from(crypto.randomBytes(7), b => SHORT_ALPHA[b % SHORT_ALPHA.length]).join(''); }
+  while (quotes.some(q => q.shortCode === c));
+  return c;
+}
+const escHtml = s => String(s == null ? '' : s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+app.get('/s/:code', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const code = String(req.params.code || '').toLowerCase();
+  const q = /^[a-z0-9]{5,12}$/.test(code) ? readJson(QUOTES_FILE, []).find(x => x.shortCode === code) : null;
+  if (!q) return res.status(404).type('html').send('<!DOCTYPE html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>링크를 찾을 수 없습니다</title><p style="font-family:sans-serif;padding:40px;text-align:center">링크가 만료되었거나 잘못되었습니다.<br>업체에 다시 요청해 주세요.</p>');
+  const settings = { ...DEFAULT_SETTINGS, ...readJson(SETTINGS_FILE, DEFAULT_SETTINGS) };
+  const company = (settings.companyName || '').trim();
+  const title = (company ? company + ' ' : '') + '계약서 서명';
+  const desc = '맞춤 가구 제작·시공 계약서입니다. 내용을 확인하고 서명해 주세요.';
+  const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0];
+  const origin = proto + '://' + req.get('host');
+  const meta = [
+    `<meta property="og:type" content="website">`,
+    `<meta property="og:title" content="${escHtml(title)}">`,
+    `<meta property="og:description" content="${escHtml(desc)}">`,
+    `<meta property="og:image" content="${escHtml(origin)}/img/og-contract.png">`,
+    `<meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">`,
+    `<meta property="og:url" content="${escHtml(origin + '/s/' + code)}">`,
+    `<meta name="description" content="${escHtml(desc)}">`,
+    `<meta name="robots" content="noindex">`,
+    `<script>window.__QID=${JSON.stringify(q.id)};</script>`
+  ].join('\n  ');
+  const html = fs.readFileSync(path.join(__dirname, 'public', 'viewer.html'), 'utf-8')
+    .replace(/<title>[^<]*<\/title>/, `<title>${escHtml(title)}</title>\n  ${meta}`);
+  res.type('html').send(html);
 });
 
 app.use(express.json({ limit: '15mb' }));
@@ -746,12 +783,59 @@ app.delete('/api/quotes/:id', (req, res) => {
   writeJson(QUOTES_FILE, quotes);
   writeJson(photoFile(req.params.id), { src: '' });
   writeJson(signedPdfFile(req.params.id), { pdf: '' });
+  writeJson(contractDocFile(req.params.id), { pages: [] });
   res.json({ success: true });
 });
 
 // 7. 계약서 서명 날인
 const signedPdfFile = id => path.join(DATA_DIR, 'signedpdf_' + String(id).replace(/[^A-Za-z0-9-]/g, '') + '.json');
-const SNAPSHOT_KEYS = ['customer', 'items', 'spec', 'pricing', 'orderGrandTotal', 'orderGrandDeposit', 'depositPercent', 'installDate', 'poConfirm', 'rough', 'createdAt', 'siteName'];
+const contractDocFile = id => path.join(DATA_DIR, 'contractdoc_' + String(id).replace(/[^A-Za-z0-9-]/g, '') + '.json');
+const SNAPSHOT_KEYS = ['contractDoc', 'customer', 'items', 'spec', 'pricing', 'orderGrandTotal', 'orderGrandDeposit', 'depositPercent', 'installDate', 'poConfirm', 'rough', 'createdAt', 'siteName'];
+
+// 짧은 링크 만들기 (이미 있으면 그대로)
+app.post('/api/quotes/:id/short-link', (req, res) => {
+  const quotes = readJson(QUOTES_FILE, []);
+  const q = quotes.find(x => x.id === req.params.id);
+  if (!q) return res.status(404).json({ success: false, message: '견적서를 찾을 수 없습니다.' });
+  if (!q.shortCode) { q.shortCode = newShortCode(quotes); writeJson(QUOTES_FILE, quotes); }
+  res.json({ success: true, code: q.shortCode, path: '/s/' + q.shortCode });
+});
+
+// 확정된 계약서 원본(쪽 이미지)을 고객 건에 붙이기 → 고객은 이 계약서 그대로 보고 서명
+app.get('/api/quotes/:id/contract-doc', (req, res) => {
+  const d = readJson(contractDocFile(req.params.id), { pages: [] });
+  res.json({ success: true, name: d.name || '', pages: Array.isArray(d.pages) ? d.pages : [] });
+});
+app.put('/api/quotes/:id/contract-doc', (req, res) => {
+  const quotes = readJson(QUOTES_FILE, []);
+  const q = quotes.find(x => x.id === req.params.id);
+  if (!q) return res.status(404).json({ success: false, message: '견적서를 찾을 수 없습니다.' });
+  if (q.signatureImage || q.contractSnapshot) return res.status(409).json({ success: false, message: '서명이 끝난 계약서는 바꿀 수 없습니다.' });
+  const pages = Array.isArray(req.body && req.body.pages) ? req.body.pages.map(String) : [];
+  const total = pages.reduce((n, p) => n + p.length, 0);
+  if (!pages.length || pages.length > 20 || total > 12 * 1024 * 1024
+    || !pages.every(p => /^data:image\/(jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(p))) {
+    return res.status(400).json({ success: false, message: '계약서 쪽 이미지가 올바르지 않습니다. (최대 20쪽)' });
+  }
+  const name = String((req.body && req.body.name) || '').slice(0, 120);
+  writeJson(contractDocFile(q.id), { name, pages });
+  q.contractDoc = {
+    name, pageCount: pages.length, uploadedAt: new Date().toISOString(),
+    hash: crypto.createHash('sha256').update(pages.join('|')).digest('hex')
+  };
+  writeJson(QUOTES_FILE, quotes);
+  res.json({ success: true, contractDoc: q.contractDoc });
+});
+app.delete('/api/quotes/:id/contract-doc', (req, res) => {
+  const quotes = readJson(QUOTES_FILE, []);
+  const q = quotes.find(x => x.id === req.params.id);
+  if (!q) return res.status(404).json({ success: false, message: '견적서를 찾을 수 없습니다.' });
+  if (q.signatureImage || q.contractSnapshot) return res.status(409).json({ success: false, message: '서명이 끝난 계약서는 바꿀 수 없습니다.' });
+  writeJson(contractDocFile(q.id), { pages: [] });
+  delete q.contractDoc;
+  writeJson(QUOTES_FILE, quotes);
+  res.json({ success: true });
+});
 
 app.post('/api/quotes/:id/sign', (req, res) => {
   const quotes = readJson(QUOTES_FILE, []);

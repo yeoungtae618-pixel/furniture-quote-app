@@ -9,6 +9,65 @@
   const won = n => (Number(n) || 0).toLocaleString() + '원';
   const toast = msg => window.showToast && window.showToast(msg);
 
+  // ---------- 확정 계약서 원본(PDF·사진)을 쪽 이미지로 바꿔 고객 건에 붙이기 ----------
+  function loadScript(src) {
+    return new Promise((ok, fail) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => fail(new Error('불러오기 실패: ' + src)); document.head.appendChild(s); });
+  }
+  const PDFJS = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
+  async function pdfToPages(file) {
+    if (!window.pdfjsLib) await loadScript(PDFJS + 'pdf.min.js');
+    window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS + 'pdf.worker.min.js';
+    const doc = await window.pdfjsLib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+    const out = [];
+    for (let i = 1; i <= Math.min(doc.numPages, 20); i++) {
+      const page = await doc.getPage(i);
+      const base = page.getViewport({ scale: 1 });
+      const vp = page.getViewport({ scale: 1400 / base.width });
+      const c = document.createElement('canvas');
+      c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+      const cx = c.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, c.width, c.height);
+      await page.render({ canvasContext: cx, viewport: vp }).promise;
+      out.push(c.toDataURL('image/jpeg', 0.85));
+    }
+    return out;
+  }
+  function imageToPage(file) {
+    return new Promise((ok, fail) => {
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        const w = Math.min(1400, img.naturalWidth), h = Math.round(img.naturalHeight * w / img.naturalWidth);
+        const c = document.createElement('canvas'); c.width = w; c.height = h;
+        const cx = c.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, w, h); cx.drawImage(img, 0, 0, w, h);
+        URL.revokeObjectURL(url); ok(c.toDataURL('image/jpeg', 0.85));
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); fail(new Error('이미지를 읽지 못했습니다: ' + file.name)); };
+      img.src = url;
+    });
+  }
+  function pickContractDoc(q) {
+    const inp = document.createElement('input');
+    inp.type = 'file'; inp.accept = 'application/pdf,image/*'; inp.multiple = true;
+    inp.onchange = async () => {
+      const files = Array.from(inp.files || []);
+      if (!files.length) return;
+      toast('계약서를 읽는 중...');
+      try {
+        let pages = [];
+        for (const f of files) {
+          if (f.type === 'application/pdf' || /\.pdf$/i.test(f.name)) pages = pages.concat(await pdfToPages(f));
+          else pages.push(await imageToPage(f));
+        }
+        if (pages.length > 20) pages = pages.slice(0, 20);
+        await api(`/api/quotes/${encodeURIComponent(q.id)}/contract-doc`, 'PUT', { name: files.map(f => f.name).join(', '), pages });
+        current = (await api('/api/quotes/' + q.id)).quote;
+        drawDetail();
+        toast(`계약서 원본 ${pages.length}쪽을 붙였습니다. '계약서'로 고객 화면을 확인하세요.`);
+      } catch (err) { alert('계약서 원본 붙이기 실패: ' + err.message); }
+    };
+    inp.click();
+  }
+
   async function api(url, method, data) {
     const res = await fetch(url, {
       method: method || 'GET',
@@ -309,8 +368,11 @@
           <button type="button" class="btn-outline btn-sm" data-act="formula">산출표·가견적</button>
           <button type="button" class="btn-outline btn-sm" data-act="studio">본견적</button>
           <button type="button" class="btn-outline btn-sm" data-act="field">현장 실측</button>
-          ${hasQuote(q) ? '<button type="button" class="btn-outline btn-sm" data-act="view">계약서</button><button type="button" class="btn-outline btn-sm" data-act="send">문자</button>' : ''}
-          ${hasQuote(q) && !q.signatureImage ? '<button type="button" class="btn-outline btn-sm" data-act="sign">서명 받기(링크 보내기)</button>' : ''}
+          ${hasQuote(q) || q.contractDoc ? '<button type="button" class="btn-outline btn-sm" data-act="view">계약서</button>' : ''}
+          ${hasQuote(q) ? '<button type="button" class="btn-outline btn-sm" data-act="send">문자</button>' : ''}
+          ${(hasQuote(q) || q.contractDoc) && !q.signatureImage ? '<button type="button" class="btn-outline btn-sm" data-act="sign">서명 받기(링크 보내기)</button>' : ''}
+          ${!q.signatureImage ? `<button type="button" class="btn-outline btn-sm" data-act="docUpload">${q.contractDoc ? '계약서 원본 바꾸기' : '계약서 원본 붙이기(PDF)'}</button>` : ''}
+          ${q.contractDoc && !q.signatureImage ? '<button type="button" class="btn-outline btn-sm" data-act="docRemove">원본 빼기</button>' : ''}
           ${q.signedPdfAt ? '<button type="button" class="btn-outline btn-sm" data-act="pdf">서명본 PDF</button>' : ''}
         </div>
 
@@ -376,6 +438,15 @@
       view: () => window.open('/viewer.html?id=' + encodeURIComponent(q.id), '_blank'),
       sign: () => { if (window.WFlow && window.WFlow.sendContract) window.WFlow.sendContract(q, null); },
       pdf: () => window.open('/api/quotes/' + encodeURIComponent(q.id) + '/signed.pdf', '_blank'),
+      docUpload: () => pickContractDoc(q),
+      docRemove: async () => {
+        if (!confirm('붙인 계약서 원본을 뺄까요? (앱 기본 계약서 양식으로 돌아갑니다)')) return;
+        try {
+          await api(`/api/quotes/${encodeURIComponent(q.id)}/contract-doc`, 'DELETE');
+          current = (await api('/api/quotes/' + q.id)).quote;
+          drawDetail(); toast('원본을 뺐습니다.');
+        } catch (err) { alert(err.message); }
+      },
       send: () => window.woodpeckerApp.openLinkResultModal(q, location.hostname, location.port),
       contract: () => confirm('계약 완료로 바꿀까요? (고객 서명 없이 직접 처리)') && patch({ stage: 'contract', stageNote: '직접 처리' }),
       paid: async () => {

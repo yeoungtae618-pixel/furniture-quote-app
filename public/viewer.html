@@ -89,6 +89,8 @@
         <span>작성일자: <strong id="doc-created-date">-</strong></span>
       </div>
 
+      <div id="contract-doc-pages" style="display:none;"></div>
+      <div id="doc-template-body">
       <h1 class="contract-doc-title">맞춤 가구 제작 및 시공 공급계약서</h1>
 
       <p class="contract-lead">
@@ -189,10 +191,12 @@
         </div>
       </div>
 
+      </div>
+
       <!-- 제5. 서명 및 날인 확인 -->
-      <div class="contract-section-title">5. 계약 체결 확인 및 당사자 날인</div>
+      <div class="contract-section-title" id="doc-sign-title">5. 계약 체결 확인 및 당사자 날인</div>
       <p style="font-size:12px; color:var(--text-secondary); margin-bottom:10px;">
-        '갑'과 '을'은 위 계약 내용과 3D 도면 사양 및 특약 조항을 충분히 설명받고 동의하였음을 증명하기 위하여 아래와 같이 서명·날인한다. (<span id="doc-sign-date">-</span>)
+        <span id="doc-sign-lead">'갑'과 '을'은 위 계약 내용과 3D 도면 사양 및 특약 조항을 충분히 설명받고 동의하였음을 증명하기 위하여 아래와 같이 서명·날인한다.</span> (<span id="doc-sign-date">-</span>)
       </p>
 
       <div class="contract-sign-grid">
@@ -245,7 +249,7 @@
       </div>
       <div class="card-body">
         <p style="font-size:12.5px; color:var(--text-secondary); margin-bottom:12px;">
-          위 공급계약서 제1조~제6조 특약 조항 및 제작 사양·공급가액을 확인하였으며, 이에 동의하여 전자서명을 완료합니다.
+          <span id="sign-agree-text">위 공급계약서 제1조~제6조 특약 조항 및 제작 사양·공급가액을 확인하였으며, 이에 동의하여 전자서명을 완료합니다.</span>
         </p>
 
         <div style="position:relative;">
