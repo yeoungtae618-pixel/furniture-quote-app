@@ -7,6 +7,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   const quoteId = window.__QID || urlParams.get('id');
 
   if (!quoteId) {
+    document.body.classList.remove('vw-loading');
     alert('유효하지 않은 계약서 링크입니다.');
     return;
   }
@@ -18,6 +19,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     const res = await fetch(`/api/quotes/${quoteId}`);
     const data = await res.json();
     if (!data.success) {
+      document.body.classList.remove('vw-loading');
       alert('계약서 정보를 찾을 수 없습니다.');
       return;
     }
@@ -26,9 +28,11 @@ document.addEventListener('DOMContentLoaded', async () => {
     renderContract(quoteData, settingsData);
     await applyContractDoc(quoteData);
   } catch (err) {
+    document.body.classList.remove('vw-loading');
     alert('계약서 로딩 오류: ' + err.message);
     return;
   }
+  document.body.classList.remove('vw-loading');
 
   // 서명은 됐는데 서명본 PDF가 아직 없으면(앞서 실패 등) 지금 만들어 올림
   if (quoteData.signatureImage && !quoteData.signedPdfAt) setTimeout(() => saveSignedPdf(), 2500);

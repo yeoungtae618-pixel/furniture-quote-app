@@ -792,6 +792,14 @@ const signedPdfFile = id => path.join(DATA_DIR, 'signedpdf_' + String(id).replac
 const contractDocFile = id => path.join(DATA_DIR, 'contractdoc_' + String(id).replace(/[^A-Za-z0-9-]/g, '') + '.json');
 const SNAPSHOT_KEYS = ['contractDoc', 'customer', 'items', 'spec', 'pricing', 'orderGrandTotal', 'orderGrandDeposit', 'depositPercent', 'installDate', 'poConfirm', 'rough', 'createdAt', 'siteName'];
 
+// 관리자 화면 오류를 서버 로그에 남김 (원인 확인용)
+app.post('/api/client-log', (req, res) => {
+  const b = req.body || {};
+  const errs = (Array.isArray(b.errs) ? b.errs : []).slice(0, 10).map(x => String(x).slice(0, 300));
+  console.warn('[client-error]', String(b.where || '').slice(0, 40), JSON.stringify(errs), 'w=' + Number(b.w || 0), String(b.ua || '').slice(0, 160));
+  res.json({ success: true });
+});
+
 // 짧은 링크 만들기 (이미 있으면 그대로)
 // 고객 링크용 대표 주소: 이 도메인이 실제로 이 앱에 연결돼 있을 때만 사용 (아니면 지금 접속한 주소)
 const PUBLIC_BASE_URL = (process.env.PUBLIC_BASE_URL || 'https://woodpeckerofficial.com').replace(/\/+$/, '');
