@@ -149,6 +149,7 @@ class KitchenPlan2DEngine {
       if (field === 'lowerDepth') {
         next.wardrobeDepth = next.lowerDepth;
         next.islandDepth = next.lowerDepth;
+        next.cabDepth = next.lowerDepth;
       }
     } else if (field === 'totalWidth') {
       const clamped = Math.max(1500, Math.min(5000, val));
@@ -1004,13 +1005,15 @@ class KitchenPlan2DEngine {
   // 씽크대 외 가구(붙박이장·키큰장·신발장·서랍장 등) 평면도 + 입면도
   renderCabinet({ s, defs, fmt, hDimLine, vDimLine }) {
     const cat = s.category;
-    const names = { wardrobe: '붙박이장', shoe_cabinet: '신발장', storage: '수납장', drawers: '서랍장', island: '아일랜드', display_glass: '장식장', prep_counter: '조리대', tall_cabinet: '키큰장', tv_console: '티비다이', hood_cabinet: '후드장', partition: '자바라·가벽', bathroom: '욕실' };
-    const fixedD = { wardrobe: 650, shoe_cabinet: 380, storage: 450, drawers: 500, display_glass: 400, prep_counter: 600, tv_console: 420, hood_cabinet: 350, partition: 80 };
+    const names = { wardrobe: '붙박이장', shoe_cabinet: '신발장', storage: '수납장', drawers: '서랍장', island: '아일랜드', display_glass: '장식장', prep_counter: '조리대', tall_cabinet: '키큰장', tv_console: '티비다이', hood_cabinet: '후드장', partition: '자바라·가벽', bathroom: '욕실', upper_cabinet: '상부장', laundry_cabinet: '세탁기장' };
+    const fixedD = { wardrobe: 650, shoe_cabinet: 380, storage: 450, drawers: 500, display_glass: 400, prep_counter: 600, tv_console: 420, hood_cabinet: 350, partition: 80, upper_cabinet: 350, laundry_cabinet: 700 };
     const W = Number(cat === 'tall_cabinet' ? (s.tallCabinetWidth || s.totalWidth) : s.totalWidth) || 1000;
     let D = fixedD[cat] || Number(s.lowerDepth) || 600;
     if (cat === 'island') D = Number(s.islandDepth) || 850;
     else if (s.floorPos && cat !== 'tv_console' && cat !== 'hood_cabinet') D = Number(s.lowerDepth) || D;
-    const editD = cat === 'island' || cat === 'tall_cabinet' || Boolean(s.floorPos);
+    if (Number(s.cabDepth) >= 150) D = Number(s.cabDepth);
+    const editD = cat !== 'partition' && cat !== 'bathroom';
+    if (cat === 'upper_cabinet') return this.renderUpperCabinet({ s, defs, fmt, hDimLine, vDimLine, W, D, names });
     const low = ['drawers', 'island', 'prep_counter'].includes(cat);
     const H = cat === 'tv_console' ? 450 : (low ? Number(s.lowerHeight) || 860 : Number(s.ceilingHeight) || 2350);
 
@@ -1060,6 +1063,11 @@ class KitchenPlan2DEngine {
         leaves.push({ x: 0, y: plinth + body * 0.3, w: W, h: body * 0.35, type: 'open' });
         row(n, plinth + body * 0.65, body * 0.35, 'door');
       }
+    } else if (cat === 'laundry_cabinet') {
+      plinth = 0;
+      const niche = Math.min(H - 300, Number(s.laundryNicheHeight) || 1150);
+      leaves.push({ x: 0, y: 0, w: W, h: niche, type: 'open' });
+      row(Math.max(2, Math.round(W / 500)), niche, H - niche, 'door');
     } else if (cat === 'tv_console') {
       plinth = 60;
       leaves.push({ x: 0, y: plinth, w: W * 0.31, h: H - plinth, type: 'drawer' }, { x: W * 0.31, y: plinth, w: W * 0.38, h: H - plinth, type: 'open' }, { x: W * 0.69, y: plinth, w: W * 0.31, h: H - plinth, type: 'drawer' });
@@ -1132,7 +1140,7 @@ class KitchenPlan2DEngine {
         if (l.type === 'open') {
           out.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#E0E0E0" stroke="#313131" stroke-width="1.2"/>
             <path d="M ${x} ${y} L ${x + w} ${y + h} M ${x + w} ${y} L ${x} ${y + h}" stroke="#A6A6A6" stroke-width="0.8" stroke-dasharray="4,3"/>
-            <text x="${x + w / 2}" y="${y + h / 2 + 4}" text-anchor="middle" font-size="10" font-weight="700" fill="#09090B">${cat === 'tall_cabinet' ? (s.tallCabinetType === 'fridge' ? '냉장고' : '가전') : '오픈'}</text>`);
+            <text x="${x + w / 2}" y="${y + h / 2 + 4}" text-anchor="middle" font-size="10" font-weight="700" fill="#09090B">${cat === 'tall_cabinet' ? (s.tallCabinetType === 'fridge' ? '냉장고' : '가전') : (cat === 'laundry_cabinet' ? '세탁기 자리' : '오픈')}</text>`);
           return;
         }
         out.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${fill}" stroke="#313131" stroke-width="1.2"/>`);
@@ -1154,6 +1162,77 @@ class KitchenPlan2DEngine {
       const rows = Object.values(byCols).map(r => r[0]).sort((a, b) => a.y - b.y);
       if (rows.length > 1) rows.filter(l => l.h * sc >= 22).forEach(l => out.push(vDimLine(end + 42, yOf(l.y + l.h), yOf(l.y), String(Math.round(l.h)), '', '', 0)));
       out.push(vDimLine(end + 104, yOf(H), floor, `H:${fmt(H)}`, cat === 'tv_console' ? '' : (low ? 'lowerHeight' : 'ceilingHeight'), '높이', H, true));
+    }
+    return `<svg id="plan2d-svg" viewBox="0 0 ${svgW} ${svgH}" width="100%" preserveAspectRatio="xMidYMid meet">${out.join('')}</svg>`;
+  }
+
+  // 벽걸이 상부장 (일자 / ㄱ자 / ㄴ자): 평면은 ㄱ자 모양, 입면은 바닥에서 띄워 벽에 건 위치로
+  renderUpperCabinet({ s, defs, fmt, hDimLine, vDimLine, W, D }) {
+    const lt = s.layoutType;
+    const isL = lt === 'l_left' || lt === 'l_right';
+    const side = isL ? Math.max(D + 200, Number(s.sideLength) || 1500) : 0;
+    const H = Number(s.upperHeight) || 700;
+    const CH = Number(s.ceilingHeight) || 2350;
+    const y0 = Math.max(300, CH - H);
+    const sc = 0.22;
+    const dw = W * sc;
+    const padL = 90;
+    const padR = 180;
+    const svgW = Math.max(820, padL + dw + padR);
+    const ox = padL + Math.max(0, (svgW - padL - padR - dw) / 2);
+    const end = ox + dw;
+    const showPlan = this.viewMode !== 'elev';
+    const showElev = this.viewMode !== 'plan';
+    const planDepth = isL ? side : D;
+    const planH = showPlan ? 110 + planDepth * sc + 90 : 0;
+    const elevH = showElev ? 80 + CH * sc + 80 : 0;
+    const svgH = planH + elevH;
+    const fill = s.doorColor || '#FFFFFF';
+    const out = [`${defs}<rect width="${svgW}" height="${svgH}" fill="#FAFAFA"/><rect width="${svgW}" height="${svgH}" fill="url(#p2d-grid-lg)"/>`];
+    const title = isL ? (lt === 'l_left' ? 'ㄱ자 상부장 (왼쪽 꺾임)' : 'ㄴ자 상부장 (오른쪽 꺾임)') : '상부장 (벽걸이)';
+    const doorsOf = len => Math.max(1, Math.round(len / 450));
+    if (showPlan) {
+      const wy = 100;
+      out.push(`<text x="18" y="24" font-size="13" font-weight="800" fill="#222222">01. 평면도 (FLOOR PLAN · TOP VIEW) — ${title}</text>
+        <text x="${svgW - 18}" y="24" text-anchor="end" font-size="11" font-weight="700" fill="#18181B">단위 mm · 바닥에서 ${fmt(y0)} 띄움</text>
+        <rect x="${ox - 16}" y="${wy - 26}" width="${dw + 32}" height="26" fill="url(#p2d-wall-hatch)" stroke="#09090B" stroke-width="1.6"/>
+        <rect x="${ox}" y="${wy}" width="${dw}" height="${D * sc}" fill="#FFFFFF" stroke="#222222" stroke-width="1.8" stroke-dasharray="7,3"/>`);
+      if (isL) {
+        const wx = lt === 'l_left' ? ox : end - D * sc;
+        const wallX = lt === 'l_left' ? ox - 26 : end;
+        out.push(`<rect x="${wallX}" y="${wy}" width="26" height="${side * sc + 16}" fill="url(#p2d-wall-hatch)" stroke="#09090B" stroke-width="1.6"/>
+          <rect x="${wx}" y="${wy + D * sc}" width="${D * sc}" height="${(side - D) * sc}" fill="#FFFFFF" stroke="#222222" stroke-width="1.8" stroke-dasharray="7,3"/>`);
+        out.push(vDimLine(lt === 'l_left' ? end + 42 : ox - 42, wy, wy + side * sc, `꺾인 쪽 ${fmt(side)}`, 'sideLength', '꺾인 쪽 길이', side, true));
+      }
+      out.push(`<text x="${ox + dw / 2}" y="${wy + D * sc / 2 + 4}" text-anchor="middle" font-size="10.5" font-weight="700" fill="#09090B">상부장 (점선 = 벽에 걸림)</text>`);
+      out.push(hDimLine(ox, end, wy - 44, `전체 폭 ${fmt(W)}`, 'totalWidth', '전체 폭', W, true));
+      if (!isL || lt === 'l_right') out.push(vDimLine(ox - 42 - (isL ? 60 : 0), wy, wy + D * sc, `D:${fmt(D)}`, 'lowerDepth', '깊이', D));
+      else out.push(vDimLine(end + 104, wy, wy + D * sc, `D:${fmt(D)}`, 'lowerDepth', '깊이', D));
+    }
+    if (showElev) {
+      const floor = planH + 50 + CH * sc;
+      const yOf = y => floor - y * sc;
+      const n = doorsOf(W);
+      out.push(`<text x="18" y="${planH + 22}" font-size="13" font-weight="800" fill="#222222">02. 정면 입면도 (FRONT ELEVATION) — 정면 줄</text>
+        <line x1="${ox - 24}" y1="${floor}" x2="${end + 24}" y2="${floor}" stroke="#222222" stroke-width="2"/>
+        <line x1="${ox - 24}" y1="${yOf(CH)}" x2="${end + 24}" y2="${yOf(CH)}" stroke="#9A9A9A" stroke-width="1" stroke-dasharray="6,4"/>
+        <text x="${ox - 22}" y="${yOf(CH) - 5}" font-size="9.5" fill="#6F6F6F">천장</text>
+        <text x="${ox - 22}" y="${floor - 5}" font-size="9.5" fill="#6F6F6F">바닥</text>`);
+      for (let i = 0; i < n; i++) {
+        const x = ox + dw * i / n;
+        const w = dw / n;
+        const y = yOf(y0 + H);
+        const h = H * sc;
+        const tip = i % 2 ? x + w : x;
+        const edge = i % 2 ? x : x + w;
+        out.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${fill}" stroke="#313131" stroke-width="1.2"/>
+          <polyline points="${edge},${y} ${tip},${y + h / 2} ${edge},${y + h}" fill="none" stroke="#A6A6A6" stroke-width="0.85" stroke-dasharray="3,2"/>`);
+      }
+      if (n > 1 && dw / n >= 34) for (let i = 0; i < n; i++) out.push(hDimLine(ox + dw * i / n, ox + dw * (i + 1) / n, yOf(y0) + 26, String(Math.round(W / n)), '', '', 0));
+      out.push(vDimLine(end + 42, yOf(y0 + H), yOf(y0), `H:${fmt(H)}`, 'upperHeight', '상부장 높이', H, true));
+      out.push(vDimLine(end + 42, yOf(y0), floor, `바닥~장 밑 ${fmt(y0)}`, '', '', 0));
+      out.push(vDimLine(end + 120, yOf(CH), floor, `천장 ${fmt(CH)}`, 'ceilingHeight', '천장 높이', CH));
+      if (isL) out.push(`<text x="${ox}" y="${floor + 52}" font-size="10.5" fill="#52525B">꺾인 쪽 ${fmt(side)} (코너 포함) · 문 ${doorsOf(side - D)}짝 · 높이·바닥 띄움은 정면과 같음</text>`);
     }
     return `<svg id="plan2d-svg" viewBox="0 0 ${svgW} ${svgH}" width="100%" preserveAspectRatio="xMidYMid meet">${out.join('')}</svg>`;
   }

@@ -21,7 +21,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     { id: 'prep_counter', name: '조리대', icon: '', defaultW: 1000, defaultH: 860, defaultD: 600, hasCountertop: true, hasUpper: false },
     { id: 'tall_cabinet', name: '키큰장(가전)', icon: '', defaultW: 600, defaultH: 2350, defaultD: 600, hasCountertop: false, hasUpper: false },
     { id: 'tv_console', name: '티비다이', icon: '', defaultW: 2000, defaultH: 450, defaultD: 420, hasCountertop: false, hasUpper: false },
-    { id: 'hood_cabinet', name: '후드장', icon: '', defaultW: 800, defaultH: 700, defaultD: 350, hasCountertop: false, hasUpper: false }
+    { id: 'hood_cabinet', name: '후드장', icon: '', defaultW: 800, defaultH: 700, defaultD: 350, hasCountertop: false, hasUpper: false },
+    { id: 'upper_cabinet', name: '상부장 (벽걸이·ㄱ자)', icon: '', defaultW: 1800, defaultH: 700, defaultD: 350, hasCountertop: false, hasUpper: false },
+    { id: 'laundry_cabinet', name: '세탁기장', icon: '', defaultW: 1500, defaultH: 2300, defaultD: 700, hasCountertop: false, hasUpper: false }
   ];
 
   const state = {
@@ -325,6 +327,23 @@ document.addEventListener('DOMContentLoaded', async () => {
       doorCost = roundThousand(W_m * 2.2 * doorPrice);
       hardwareCost = 140000;
       installCost = roundThousand(130000 + W_m * 30000);
+    } else if (cat === 'upper_cabinet') {
+      // 벽걸이 상부장: 일자 또는 ㄱ자(꺾인 쪽 길이는 코너 포함, 겹치는 깊이만큼 뺌)
+      const isL = s.layoutType === 'l_left' || s.layoutType === 'l_right';
+      const dMm = Number(s.cabDepth) || 350;
+      const runM = (Number(s.totalWidth) || 1800) / 1000 + (isL ? Math.max(0, (Number(s.sideLength) || 1500) - dMm) / 1000 : 0);
+      const UH = (Number(s.upperHeight) || 700) / 1000;
+      bodyCost = roundThousand(runM * (UH / 0.7) * woodRate * 0.55);
+      doorCost = roundThousand(runM * UH * doorPrice);
+      hardwareCost = 40000 + (isL ? 60000 : 0);
+      installCost = roundThousand(70000 + runM * 20000);
+    } else if (cat === 'laundry_cabinet') {
+      // 세탁기장: 아래 세탁기 자리는 문 없음, 위만 문
+      const niche = Math.min(CH_m - 0.3, (Number(s.laundryNicheHeight) || 1150) / 1000);
+      bodyCost = roundThousand(W_m * (CH_m / 2.1) * woodRate * 0.8);
+      doorCost = roundThousand(W_m * Math.max(0.3, CH_m - niche - 0.05) * doorPrice);
+      hardwareCost = 90000;
+      installCost = roundThousand(140000 + W_m * 30000);
     } else if (cat === 'hood_cabinet') {
       bodyCost = roundThousand(W_m * woodRate * 0.55);
       doorCost = roundThousand(W_m * 0.7 * doorPrice);
@@ -526,7 +545,15 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (inputPrepW) inputPrepW.value = s.prepBayWidth || 800;
     if (inputCookW) inputCookW.value = s.cooktopBayWidth || 900;
     if (inputLowerH) inputLowerH.value = s.lowerHeight || 860;
-    if (inputLowerD) inputLowerD.value = s.lowerDepth || 600;
+    if (inputLowerD) inputLowerD.value = cat !== 'sink' && Number(s.cabDepth) > 0 ? s.cabDepth : (s.lowerDepth || 600);
+    const depthLabel = document.getElementById('label-lower-d');
+    if (depthLabel) depthLabel.textContent = cat === 'sink' ? '하부장 깊이' : '깊이';
+    const laundryBox = document.getElementById('laundry-config-box');
+    if (laundryBox) laundryBox.style.display = cat === 'laundry_cabinet' ? 'block' : 'none';
+    const nicheInp = document.getElementById('input-laundry-niche');
+    if (nicheInp) nicheInp.value = s.laundryNicheHeight || 1150;
+    const wallSel = document.getElementById('select-wall-group');
+    if (wallSel) wallSel.value = s.wallGroup || '';
     if (inputUpperH) inputUpperH.value = s.upperHeight || 700;
 
     // 날개 길이
@@ -589,6 +616,13 @@ document.addEventListener('DOMContentLoaded', async () => {
       bayOrder: null
     };
 
+    if (categoryId !== 'sink') newSpec.cabDepth = catMeta.defaultD || 600;
+    if (categoryId === 'upper_cabinet') {
+      newSpec.upperHeight = catMeta.defaultH || 700;
+      newSpec.sideLength = 1500;
+    } else if (categoryId === 'laundry_cabinet') {
+      newSpec.laundryNicheHeight = 1150;
+    }
     if (categoryId === 'wardrobe') {
       newSpec.wardrobeDepth = catMeta.defaultD || 650;
       newSpec.ceilingHeight = 2350;
@@ -627,7 +661,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     state.spec.lowerHeight = catMeta.defaultH || state.spec.lowerHeight;
     state.spec.lowerDepth = catMeta.defaultD || state.spec.lowerDepth;
     state.spec.hasUpperCabinets = catMeta.hasUpper !== false;
-    if (categoryId !== 'sink' && categoryId !== 'prep_counter' && categoryId !== 'base_corner') {
+    state.spec.cabDepth = categoryId !== 'sink' ? (catMeta.defaultD || null) : null;
+    if (categoryId === 'upper_cabinet') state.spec.upperHeight = catMeta.defaultH || 700;
+    if (categoryId !== 'sink' && categoryId !== 'prep_counter' && categoryId !== 'base_corner' && categoryId !== 'upper_cabinet') {
       state.spec.layoutType = 'straight';
     }
 
@@ -1239,8 +1275,26 @@ document.addEventListener('DOMContentLoaded', async () => {
   });
   inputLowerD.addEventListener('change', e => {
     state.spec.lowerDepth = parseInt(e.target.value) || 600;
+    if ((state.spec.category || 'sink') !== 'sink') {
+      // 싱크대 외 품목: 입력한 깊이를 3D·2D에 그대로
+      state.spec.cabDepth = state.spec.lowerDepth;
+      state.spec.wardrobeDepth = state.spec.lowerDepth;
+      state.spec.islandDepth = state.spec.lowerDepth;
+    }
     syncVisualEngines();
     calculateQuote();
+  });
+  const nicheInput = document.getElementById('input-laundry-niche');
+  if (nicheInput) nicheInput.addEventListener('change', e => {
+    state.spec.laundryNicheHeight = Math.max(600, Math.min(2000, parseInt(e.target.value, 10) || 1150));
+    syncVisualEngines();
+    calculateQuote();
+  });
+  const wallGroupSel = document.getElementById('select-wall-group');
+  if (wallGroupSel) wallGroupSel.addEventListener('change', e => {
+    state.spec.wallGroup = e.target.value || null;
+    calculateQuote();
+    if (window.woodpeckerApp && window.woodpeckerApp.redrawHouse) window.woodpeckerApp.redrawHouse();
   });
   inputUpperH.addEventListener('change', e => {
     state.spec.upperHeight = parseInt(e.target.value) || 700;

@@ -200,6 +200,23 @@
                   <button type="button" class="layout-pill" data-wardrobe-door="swing">여닫이 (스윙 도어)</button>
                 </div>
               </div>
+
+              <!-- 세탁기장: 아래 세탁기 들어가는 빈 자리 높이 -->
+              <div id="laundry-config-box" style="display:none; margin-top:10px; background:var(--bg-subtle); padding:10px 12px; border-radius:var(--radius-sm); border:1px solid var(--border);">
+                <label class="field-label" for="input-laundry-niche">세탁기 자리 높이 (바닥부터, mm)</label>
+                <input type="number" id="input-laundry-niche" class="input-control" value="1150" step="50">
+              </div>
+
+              <!-- 벽 묶음: 같은 벽에 이어 붙는 품목끼리 '전체 배치 3D'에서 한 줄로 -->
+              <div style="margin-top:10px;">
+                <label class="field-label" for="select-wall-group">벽 묶음 (같은 벽에 이어 붙는 품목)</label>
+                <select id="select-wall-group" class="input-control">
+                  <option value="">따로 (묶지 않음)</option>
+                  <option value="벽1">벽 1</option>
+                  <option value="벽2">벽 2</option>
+                  <option value="벽3">벽 3</option>
+                </select>
+              </div>
             </div>
 
             <!-- 1. 주방 전체 길이 -->
@@ -281,7 +298,7 @@
                   <input type="number" id="input-lower-h" class="input-control" value="860">
                 </div>
                 <div>
-                  <label class="field-label">하부장 깊이</label>
+                  <label class="field-label" id="label-lower-d">하부장 깊이</label>
                   <input type="number" id="input-lower-d" class="input-control" value="600">
                 </div>
                 <div>

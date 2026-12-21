@@ -1176,6 +1176,8 @@ class Furniture3DEngine {
   // =========================================================
   // 스케치에서 온 품목은 실측 깊이를 따른다
   fitDepth(standard) {
+    const cd = Number(this.spec.cabDepth);
+    if (cd >= 150 && cd <= 1500) return cd / 1000;
     return this.spec.floorPos ? (this.spec.lowerDepth || standard * 1000) / 1000 : standard;
   }
 
@@ -1196,9 +1198,25 @@ class Furniture3DEngine {
     this.kitchenGroup = new THREE.Group();
     this.scene.add(this.kitchenGroup);
 
-    const cat = this.spec.category || 'sink';
+    this.buildByCategory(this.spec.category || 'sink');
+
+    // CAD 윤곽선 생성
+    this.addCadEdgesRecursively(this.kitchenGroup);
+    // 씽크대 외 품목 치수 배지 위치용 외곽 박스
+    this._bbox = new THREE.Box3().setFromObject(this.kitchenGroup);
+    const camKey = (this.spec.category || 'sink') + ':' + this.spec.totalWidth + ':' + this.spec.ceilingHeight;
+    if (this._camKey !== undefined && this._camKey !== camKey && this.controls) this.applyCameraConstraints(false);
+    this._camKey = camKey;
+  }
+
+  // 품목 종류별로 this.kitchenGroup 안에 가구를 만든다
+  buildByCategory(cat) {
     if (cat === 'wardrobe') {
       this.buildWardrobe();
+    } else if (cat === 'upper_cabinet') {
+      this.buildUpperCabinet();
+    } else if (cat === 'laundry_cabinet') {
+      this.buildLaundryCabinet();
     } else if (cat === 'shoe_cabinet') {
       this.buildShoeCabinet();
     } else if (cat === 'island') {
@@ -1228,14 +1246,6 @@ class Furniture3DEngine {
     } else {
       this.buildKitchenLayout();
     }
-
-    // CAD 윤곽선 생성
-    this.addCadEdgesRecursively(this.kitchenGroup);
-    // 씽크대 외 품목 치수 배지 위치용 외곽 박스
-    this._bbox = new THREE.Box3().setFromObject(this.kitchenGroup);
-    const camKey = (this.spec.category || 'sink') + ':' + this.spec.totalWidth + ':' + this.spec.ceilingHeight;
-    if (this._camKey !== undefined && this._camKey !== camKey && this.controls) this.applyCameraConstraints(false);
-    this._camKey = camKey;
   }
 
   buildKitchen() {
@@ -2510,14 +2520,108 @@ class Furniture3DEngine {
   buildStandaloneTallCabinet() {
     const W = (this.spec.tallCabinetWidth || this.spec.totalWidth || 600) / 1000;
     const CH = (this.spec.ceilingHeight || 2350) / 1000;
-    const D = (this.spec.lowerDepth || 600) / 1000;
+    const D = this.fitDepth((this.spec.lowerDepth || 600) / 1000);
     const plinthH = 0.12;
-    this.buildTallCabinet(0, W, CH, D, plinthH, this.spec.tallCabinetType || 'appliance');
+    // 위 마감(몰딩) 50mm까지 포함해 전체가 입력한 높이(천장)에 딱 맞게
+    this.buildTallCabinet(0, W, CH - 0.05, D, plinthH, this.spec.tallCabinetType || 'appliance');
 
     if (this.dimBadges.totalW) {
       this.dimBadges.totalW.innerText = `키큰장 W:${Math.round(W * 1000)}mm`;
       this.dimBadges.totalW.style.display = 'block';
     }
+  }
+
+  // =========================================================
+  // B-9a. 벽걸이 상부장 (상부장만) — 일자 / ㄱ자(l_left) / ㄴ자(l_right). 장 윗면 = 천장
+  // =========================================================
+  buildUpperCabinet() {
+    const W = (Number(this.spec.totalWidth) || 1800) / 1000;
+    const H = (Number(this.spec.upperHeight) || 700) / 1000;
+    const D = this.fitDepth(0.35);
+    const CH = (Number(this.spec.ceilingHeight) || 2350) / 1000;
+    const y0 = Math.max(0.3, CH - H);
+    const lt = this.spec.layoutType;
+    const isL = lt === 'l_left' || lt === 'l_right';
+    const sign = lt === 'l_right' ? 1 : -1;
+    const group = new THREE.Group();
+    const doorsAlong = (len, place) => {
+      const n = Math.max(1, Math.round(len / 0.45));
+      const dw = len / n;
+      for (let i = 0; i < n; i++) {
+        const d = this.createDoorPanel(dw - 0.003, H - 0.006, 0.018);
+        place(d, (i + 0.5) * dw, i);
+        this.addDoorHandleOrChannel(d, dw - 0.003, H - 0.006, true, i % 2 === 0);
+        group.add(d);
+      }
+    };
+    // 정면 줄
+    const body = new THREE.Mesh(new THREE.BoxGeometry(W, H, D), this.carcassWoodMat);
+    body.position.set(0, y0 + H / 2, D / 2);
+    group.add(body);
+    doorsAlong(W, (d, x) => d.position.set(-W / 2 + x, y0 + H / 2, D + 0.009));
+    // 꺾인 쪽 줄 (옆 벽을 따라 앞으로)
+    if (isL) {
+      const side = Math.max(D + 0.2, (Number(this.spec.sideLength) || 1500) / 1000);
+      const Lw = side - D;
+      const wx = sign * (W / 2 - D / 2);
+      const wing = new THREE.Mesh(new THREE.BoxGeometry(D, H, Lw), this.carcassWoodMat);
+      wing.position.set(wx, y0 + H / 2, D + Lw / 2);
+      group.add(wing);
+      doorsAlong(Lw, (d, z) => {
+        d.rotation.y = -sign * Math.PI / 2;
+        d.position.set(sign * (W / 2 - D - 0.009), y0 + H / 2, D + z);
+      });
+    }
+    this.kitchenGroup.add(group);
+  }
+
+  // =========================================================
+  // B-9b. 세탁기장 — 아래는 세탁기·건조기 들어가는 빈 자리, 위는 문 달린 수납
+  // =========================================================
+  buildLaundryCabinet() {
+    const W = (Number(this.spec.totalWidth) || 1500) / 1000;
+    const CH = (Number(this.spec.ceilingHeight) || 2350) / 1000;
+    const D = this.fitDepth(0.70);
+    const niche = Math.min(CH - 0.3, (Number(this.spec.laundryNicheHeight) || 1150) / 1000);
+    const T = 0.018;
+    const group = new THREE.Group();
+    [-1, 1].forEach(dir => {
+      const side = new THREE.Mesh(new THREE.BoxGeometry(T, CH, D), this.carcassWoodMat);
+      side.position.set(dir * (W / 2 - T / 2), CH / 2, D / 2);
+      group.add(side);
+    });
+    const upperH = CH - niche;
+    const upper = new THREE.Mesh(new THREE.BoxGeometry(W, upperH, D), this.carcassWoodMat);
+    upper.position.set(0, niche + upperH / 2, D / 2);
+    group.add(upper);
+    const back = new THREE.Mesh(new THREE.BoxGeometry(W - 2 * T, niche, 0.012), this.carcassWoodMat);
+    back.position.set(0, niche / 2, 0.006);
+    group.add(back);
+    const n = Math.max(2, Math.round(W / 0.5));
+    const dw = W / n;
+    for (let i = 0; i < n; i++) {
+      const d = this.createDoorPanel(dw - 0.003, upperH - 0.006, 0.018);
+      d.position.set(-W / 2 + (i + 0.5) * dw, niche + upperH / 2, D + 0.009);
+      this.addDoorHandleOrChannel(d, dw - 0.003, upperH - 0.006, true, i % 2 === 0);
+      group.add(d);
+    }
+    // 세탁기·건조기 모형 (폭 1300 이상이면 2대 나란히)
+    const cnt = W >= 1.3 ? 2 : 1;
+    const mw = Math.min(0.6, (W - 2 * T) / cnt - 0.04);
+    const mh = Math.min(0.85, niche - 0.1);
+    const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf2f2f0, roughness: 0.4 });
+    const glassMat = new THREE.MeshStandardMaterial({ color: 0x3a3f45, roughness: 0.2, metalness: 0.3 });
+    for (let k = 0; k < cnt; k++) {
+      const cx = cnt === 1 ? 0 : (k === 0 ? -1 : 1) * (W - 2 * T) / 4;
+      const m = new THREE.Mesh(new THREE.BoxGeometry(mw, mh, 0.6), whiteMat);
+      m.position.set(cx, mh / 2, 0.32);
+      group.add(m);
+      const door = new THREE.Mesh(new THREE.CylinderGeometry(mw * 0.3, mw * 0.3, 0.02, 32), glassMat);
+      door.rotation.x = Math.PI / 2;
+      door.position.set(cx, mh * 0.5, 0.63);
+      group.add(door);
+    }
+    this.kitchenGroup.add(group);
   }
 
   // =========================================================
@@ -3761,10 +3865,13 @@ class Furniture3DEngine {
       const mm = v => Math.round(v * 100) * 10;
       const isWardrobe = cat === 'wardrobe';
       const Wmm = Number(this.spec.totalWidth) || mm(bb.max.x - bb.min.x);
-      const Hmm = (isWardrobe || cat === 'shoe_cabinet') && this.spec.ceilingHeight ? Number(this.spec.ceilingHeight) : mm(bb.max.y - bb.min.y);
-      const Dmm = isWardrobe ? Math.round(this.fitDepth(0.65) * 1000) : mm(bb.max.z - bb.min.z);
-      const name = isWardrobe ? '붙박이장 ' : '';
-      this.dimBadges.totalW.innerText = `${name}W: ${Wmm.toLocaleString()}mm`;
+      const fullH = ['wardrobe', 'shoe_cabinet', 'tall_cabinet', 'storage', 'laundry_cabinet'].includes(cat);
+      const Hmm = cat === 'upper_cabinet' ? (Number(this.spec.upperHeight) || 700) : (fullH && this.spec.ceilingHeight ? Number(this.spec.ceilingHeight) : mm(bb.max.y - bb.min.y));
+      const cd = Number(this.spec.cabDepth);
+      const Dmm = cd >= 150 ? cd : (isWardrobe ? Math.round(this.fitDepth(0.65) * 1000) : mm(bb.max.z - bb.min.z));
+      const isUL = cat === 'upper_cabinet' && (this.spec.layoutType === 'l_left' || this.spec.layoutType === 'l_right');
+      const name = isWardrobe ? '붙박이장 ' : (cat === 'upper_cabinet' ? (isUL ? 'ㄱ자 상부장 ' : '상부장 ') : (cat === 'laundry_cabinet' ? '세탁기장 ' : ''));
+      this.dimBadges.totalW.innerText = `${name}W: ${Wmm.toLocaleString()}mm${isUL ? ` × ${(Number(this.spec.sideLength) || 1500).toLocaleString()}mm` : ''}`;
       this.dimBadges.totalH.innerText = `높이 H: ${Hmm.toLocaleString()}mm`;
       this.dimBadges.depth.innerText = `깊이 D: ${Dmm.toLocaleString()}mm`;
       const cx = (bb.min.x + bb.max.x) / 2;
@@ -3954,7 +4061,7 @@ class Furniture3DEngine {
     const materialKeys = new Set(['wallDesign', 'tileDesign', 'floorDesign', 'countertopType']);
     const roomKeys = new Set(['layoutType', 'sideLength', 'totalWidth', 'ceilingHeight', 'wallDesign', 'floorDesign']);
     const kitchenKeys = new Set([
-      'category', 'wardrobeDepth', 'islandDepth', 'layoutType', 'sideLength', 'wingHasUpper',
+      'category', 'wardrobeDepth', 'islandDepth', 'cabDepth', 'laundryNicheHeight', 'layoutType', 'sideLength', 'wingHasUpper',
       'totalWidth', 'ceilingHeight', 'lowerHeight', 'lowerDepth', 'sinkBayWidth', 'prepBayWidth', 'cooktopBayWidth', 'bayOrder', 'segments', 'upperSegments', 'wingDepth', 'cornerWidth', 'wingSegments', 'wingUpperSegments', 'backShelf', 'moldHeight',
       'tallCabinet', 'tallCabinetWidth', 'tallCabinetType',
       'upperHeight', 'upperDepth', 'midwayHeight', 'hasUpperCabinets',
@@ -4241,7 +4348,8 @@ class Furniture3DEngine {
 
     // D. 인테리어 무드 파티션 (별도 자바라/파티션 품목이 없을 때만 기본 표시)
     const hasCustomPartition = items.some(i => i.category === 'partition');
-    if (!hasCustomPartition && !planRoom) {
+    const hasWallGroup = items.some(i => i.spec && i.spec.wallGroup);
+    if (!hasCustomPartition && !planRoom && !hasWallGroup) {
       const partWall = new THREE.Mesh(new THREE.BoxGeometry(0.12, ceilH, 3.0), this.carcassWoodMat);
       partWall.position.set(1.4, ceilH / 2, 1.5);
       this.roomGroup.add(partWall);
@@ -4259,10 +4367,18 @@ class Furniture3DEngine {
     let bathroomX = 3.8;
     let partitionZ = 0.8;
 
-    items.forEach((item, idx) => {
+    // 같은 '벽 묶음'으로 정한 품목은 뒷벽을 따라 순서대로 바짝 붙여 한 줄로 세운다 (묶음끼리는 600 띄움)
+    const wallOf = it => String(((it && it.spec) || {}).wallGroup || '');
+    const grouped = items.filter(wallOf);
+    const groupKeys = [...new Set(grouped.map(wallOf))];
+    const ordered = [...groupKeys.flatMap(k => grouped.filter(it => wallOf(it) === k)), ...items.filter(it => !wallOf(it))];
+    let lastWall = null;
+
+    ordered.forEach((item, idx) => {
       const cat = item.category || 'sink';
       const spec = item.spec || this.spec;
       const subGroup = new THREE.Group();
+      const wallKey = wallOf(item);
 
       const origSpec = { ...this.spec };
       Object.assign(this.spec, spec);
@@ -4272,7 +4388,15 @@ class Furniture3DEngine {
       const prevKitchenGroup = this.kitchenGroup;
       this.kitchenGroup = tempGroup;
 
-      if (cat === 'wardrobe') {
+      if (wallKey || ['upper_cabinet', 'laundry_cabinet', 'hood_cabinet'].includes(cat)) {
+        this.buildByCategory(cat);
+        subGroup.add(tempGroup);
+        const bb = new THREE.Box3().setFromObject(tempGroup);
+        if (lastWall !== null && wallKey !== lastWall) kitchenCursorX += 0.6;
+        subGroup.position.set(kitchenCursorX - bb.min.x, 0, 0);
+        kitchenCursorX += (bb.max.x - bb.min.x) + (wallKey ? 0 : 0.05);
+        lastWall = wallKey;
+      } else if (cat === 'wardrobe') {
         this.buildWardrobe();
         subGroup.add(tempGroup);
         subGroup.position.set(bedroomX, 0, 0);
@@ -4362,7 +4486,7 @@ class Furniture3DEngine {
       this.kitchenGroup.add(subGroup);
 
       // 각 가구 상단에 입체적인 3D 핀 뱃지 부착
-      this.createHouseItemPin(subGroup, idx + 1, item.name);
+      this.createHouseItemPin(subGroup, items.indexOf(item) + 1, item.name);
 
       this.spec = origSpec;
       this.refreshDynamicMaterials();
