@@ -145,6 +145,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     const prepW = spec.prepBayWidth || (totalW - sinkW - cookW);
 
     return {
+      ...spec, // 품목 고유 값(깊이·세탁기 자리·칸 나누기 등)은 그대로 쓰고 아래 기본값만 채움
       category: spec.category || 'sink',
       layoutType: spec.layoutType || 'straight',
       sideLength: spec.sideLength || 1800,
